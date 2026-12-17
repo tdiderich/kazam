@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::ast::{
-    AglSpec, ArgRef, BranchBlock, InvariantRule, StateAction, StateNode, TransitionTarget,
+    AglSpec, ArgRef, BranchBlock, EffectKind, InvariantRule, StateAction, StateNode,
+    TransitionTarget,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +98,7 @@ pub fn validate(spec: &AglSpec, state_lines: &HashMap<String, usize>) -> Vec<Dia
     check_branch_integrity(spec, &by_name, &reachable_branches, &mut diags);
     check_invariant_soundness(spec, &initial, &by_name, &mut diags, state_lines);
     check_tool_dependencies(spec, &mut diags, state_lines);
+    check_declared_objects(spec, &mut diags, state_lines);
 
     diags
 }
@@ -545,6 +547,192 @@ fn target_matches(rule_target: &str, haystack: &str) -> bool {
         .contains(&rule_target.to_lowercase())
 }
 
+/// Every object `state` touches with `kind`: its own `writes()`/`reads()`
+/// plus whatever the imported model says its tool touches.
+pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) -> Vec<String> {
+    let mut out: Vec<String> = state
+        .effects
+        .iter()
+        .filter(|e| e.kind == kind)
+        .map(|e| e.object.clone())
+        .collect();
+    let function = match &state.action {
+        StateAction::Call { function, .. } | StateAction::Map { function, .. } => function,
+        _ => return out,
+    };
+    for te in &spec.tool_effects {
+        if te.kind == kind && te.tool.eq_ignore_ascii_case(function) && !out.contains(&te.object) {
+            out.push(te.object.clone());
+        }
+    }
+    out
+}
+
+/// `hubspot` covers `hubspot` and `hubspot.company`, never `hubspot_x`.
+fn covers(rule_target: &str, object: &str) -> bool {
+    object == rule_target
+        || object
+            .strip_prefix(rule_target)
+            .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// Typed match: a rule about a read verb looks at read effects, any other
+/// verb (write, create, send, merge...) at write effects.
+fn effect_matches(spec: &AglSpec, state: &StateNode, action: &str, target: &str) -> bool {
+    let kind = if READ_SYNONYMS.contains(&action.to_lowercase().as_str()) {
+        EffectKind::Read
+    } else {
+        EffectKind::Write
+    };
+    effective_effects(spec, state, kind)
+        .iter()
+        .any(|object| covers(target, object))
+}
+
+/// The pre-effects heuristic: substring match on the tool name and args.
+/// Kept so specs with no effects validate exactly as before.
+fn legacy_matches(state: &StateNode, action: &str, target: &str) -> Option<String> {
+    let (function, haystack) = match &state.action {
+        StateAction::Call { function, args } => {
+            let arg_text = args.iter().map(ArgRef::text).collect::<Vec<_>>().join(" ");
+            (function.clone(), format!("{function} {arg_text}"))
+        }
+        StateAction::Map { function, iterable } => {
+            (function.clone(), format!("{function} {iterable}"))
+        }
+        _ => return None,
+    };
+    (action_matches(action, &function) && target_matches(target, &haystack)).then_some(function)
+}
+
+fn rule_matches_state(spec: &AglSpec, state: &StateNode, action: &str, target: &str) -> bool {
+    effect_matches(spec, state, action, target) || legacy_matches(state, action, target).is_some()
+}
+
+/// One row per invariant: the rule as written and the states it applies to.
+/// An empty list means the rule guards nothing the validator can see.
+pub struct Coverage {
+    pub rules: Vec<(String, Vec<String>)>,
+    /// States that call a tool with no declared effect at all, so no rule
+    /// can be proven for them.
+    pub untyped_calls: Vec<(String, String)>,
+}
+
+pub fn coverage(spec: &AglSpec) -> Coverage {
+    let rules = spec
+        .invariants
+        .iter()
+        .map(|rule| {
+            let (text, action, target) = match rule {
+                InvariantRule::DenyWithoutGate {
+                    action,
+                    target,
+                    required_gate,
+                } => (
+                    format!("{action}({target}) without gate({required_gate})"),
+                    action,
+                    target,
+                ),
+                InvariantRule::DenyWithoutEvaluate {
+                    action,
+                    target,
+                    required_evaluate,
+                } => (
+                    format!("{action}({target}) without evaluate({required_evaluate})"),
+                    action,
+                    target,
+                ),
+                InvariantRule::DenyAlways { action, target } => {
+                    (format!("{action}({target})"), action, target)
+                }
+                InvariantRule::DenyConstraint {
+                    action,
+                    target,
+                    condition,
+                } => (
+                    format!("{action}({target}) where {condition}"),
+                    action,
+                    target,
+                ),
+            };
+            let states = spec
+                .flow
+                .iter()
+                .filter(|s| rule_matches_state(spec, s, action, target))
+                .map(|s| s.name.clone())
+                .collect();
+            (text, states)
+        })
+        .collect();
+    let untyped_calls = spec
+        .flow
+        .iter()
+        .filter_map(|s| {
+            let function = match &s.action {
+                StateAction::Call { function, .. } | StateAction::Map { function, .. } => function,
+                _ => return None,
+            };
+            let typed = !effective_effects(spec, s, EffectKind::Write).is_empty()
+                || !effective_effects(spec, s, EffectKind::Read).is_empty();
+            (!typed).then(|| (s.name.clone(), function.clone()))
+        })
+        .collect();
+    Coverage {
+        rules,
+        untyped_calls,
+    }
+}
+
+pub fn format_coverage(cov: &Coverage) -> String {
+    let mut out = String::from("invariant coverage:\n");
+    for (rule, states) in &cov.rules {
+        if states.is_empty() {
+            out.push_str(&format!("  [none ] {rule}\n"));
+        } else {
+            out.push_str(&format!(
+                "  [{:>5}] {rule}: {}\n",
+                states.len(),
+                states.join(", ")
+            ));
+        }
+    }
+    if !cov.untyped_calls.is_empty() {
+        out.push_str("calls with no declared effect:\n");
+        for (state, function) in &cov.untyped_calls {
+            out.push_str(&format!("  {state}: {function}\n"));
+        }
+    }
+    out
+}
+
+/// With a model imported, every effect must name a declared object.
+fn check_declared_objects(
+    spec: &AglSpec,
+    diags: &mut Vec<Diagnostic>,
+    lines: &HashMap<String, usize>,
+) {
+    if spec.objects.is_empty() {
+        return;
+    }
+    for state in &spec.flow {
+        for effect in &state.effects {
+            if !spec.objects.contains(&effect.object) {
+                diags.push(
+                    Diagnostic::warning(
+                        "undeclared-object",
+                        format!(
+                            "state '{}' names '{}', which no imported system block declares",
+                            state.name, effect.object
+                        ),
+                        state.name.clone(),
+                    )
+                    .with_line(lines.get(&state.name).copied()),
+                );
+            }
+        }
+    }
+}
+
 /// Read-only graph context threaded through the path-search helpers below,
 /// bundled into one reference so the recursive DFS doesn't need a long
 /// parameter list for what's really a single piece of state.
@@ -624,20 +812,15 @@ fn check_invariant_soundness(
                 }
 
                 for state in &spec.flow {
-                    let (function, haystack) = match &state.action {
-                        StateAction::Call { function, args } => {
-                            let arg_text =
-                                args.iter().map(ArgRef::text).collect::<Vec<_>>().join(" ");
-                            (function.clone(), format!("{function} {arg_text}"))
-                        }
-                        StateAction::Map { function, iterable } => {
-                            (function.clone(), format!("{function} {iterable}"))
-                        }
-                        _ => continue,
-                    };
-                    if !action_matches(action, &function) || !target_matches(target, &haystack) {
+                    if !rule_matches_state(spec, state, action, target) {
                         continue;
                     }
+                    let function = match &state.action {
+                        StateAction::Call { function, .. } | StateAction::Map { function, .. } => {
+                            function.clone()
+                        }
+                        _ => "declared effect".to_string(),
+                    };
                     let graph = Graph {
                         by_name,
                         flow: &spec.flow,
@@ -675,7 +858,26 @@ fn check_invariant_soundness(
                     ));
                 }
             }
-            InvariantRule::DenyAlways { .. } => {}
+            // Only typed effects count here: the legacy substring match is
+            // too loose to turn into a hard error.
+            InvariantRule::DenyAlways { action, target } => {
+                for state in &spec.flow {
+                    if effect_matches(spec, state, action, target) {
+                        diags.push(
+                            Diagnostic::error(
+                                "invariant-violation",
+                                format!(
+                                    "state '{}' declares an effect on '{target}', which \
+                                     'deny: {action}({target})' forbids outright",
+                                    state.name
+                                ),
+                                state.name.clone(),
+                            )
+                            .with_line(lines.get(&state.name).copied()),
+                        );
+                    }
+                }
+            }
             InvariantRule::DenyConstraint {
                 action,
                 target,
@@ -755,19 +957,9 @@ pub fn has_gate_protected_writes(spec: &AglSpec) -> bool {
         let InvariantRule::DenyWithoutGate { action, target, .. } = rule else {
             return false;
         };
-        spec.flow.iter().any(|state| {
-            let (function, haystack) = match &state.action {
-                StateAction::Call { function, args } => {
-                    let arg_text = args.iter().map(ArgRef::text).collect::<Vec<_>>().join(" ");
-                    (function.clone(), format!("{function} {arg_text}"))
-                }
-                StateAction::Map { function, iterable } => {
-                    (function.clone(), format!("{function} {iterable}"))
-                }
-                _ => return false,
-            };
-            action_matches(action, &function) && target_matches(target, &haystack)
-        })
+        spec.flow
+            .iter()
+            .any(|state| rule_matches_state(spec, state, action, target))
     })
 }
 
@@ -1180,5 +1372,86 @@ mod tests {
         }"#;
         let parsed = parse(src).unwrap();
         assert!(has_gate_protected_writes(&parsed.spec));
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    use crate::agl::parser::{parse, parse_fragment};
+
+    const MODEL: &str = r#"
+    system hubspot { store company store deal }
+    system slack { store draft }
+    tool HubSpot.manage writes hubspot.company
+    invariant {
+      deny: write(hubspot) without gate(human_approval)
+      deny: send(slack)
+    }"#;
+
+    fn spec_with(flow: &str) -> (AglSpec, HashMap<String, usize>) {
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ {flow} }} }}");
+        let mut parsed = parse(&src).unwrap();
+        let model = parse_fragment(MODEL).unwrap();
+        parsed.spec.invariants = model.invariants;
+        parsed.spec.objects = model.objects;
+        parsed.spec.tool_effects = model.tool_effects;
+        (parsed.spec, parsed.state_lines)
+    }
+
+    fn codes(flow: &str) -> Vec<&'static str> {
+        let (spec, lines) = spec_with(flow);
+        validate(&spec, &lines).iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn tool_effect_reaches_a_parent_invariant_and_needs_the_gate() {
+        // "manage" already matched the old heuristic, so use a Bash state
+        // too: only a declared effect can tie it to the rule.
+        let ungated = r#"state W -> call(Bash, "x") writes(hubspot.deal) -> TERMINATE("d")"#;
+        assert!(codes(ungated).contains(&"invariant-violation"));
+        let gated = r#"state G -> gate(human_approval) -> next
+                       state W -> call(HubSpot.manage, a) -> TERMINATE("d")"#;
+        assert!(!codes(gated).contains(&"invariant-violation"));
+        let tool_ungated = r#"state W -> call(HubSpot.manage, a) -> TERMINATE("d")"#;
+        assert!(codes(tool_ungated).contains(&"invariant-violation"));
+    }
+
+    #[test]
+    fn deny_always_fires_on_a_declared_effect_only() {
+        let flow = r#"state G -> gate(human_approval) -> next
+                      state S -> call(Bash, "x") writes(slack.draft) -> TERMINATE("d")"#;
+        assert!(codes(flow).contains(&"invariant-violation"));
+        let untyped = r#"state S -> call(Bash, "post to slack") -> TERMINATE("d")"#;
+        assert!(!codes(untyped).contains(&"invariant-violation"));
+    }
+
+    #[test]
+    fn prefix_match_stops_at_a_dot() {
+        assert!(covers("hubspot", "hubspot.company"));
+        assert!(covers("hubspot", "hubspot"));
+        assert!(!covers("hubspot", "hubspot_company"));
+        assert!(!covers("hubspot.company", "hubspot"));
+    }
+
+    #[test]
+    fn unknown_object_warns_only_when_a_model_is_imported() {
+        let flow = r#"state S -> call(Bash, "x") writes(hubspto.deal) -> TERMINATE("d")"#;
+        assert!(codes(flow).contains(&"undeclared-object"));
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ {flow} }} }}");
+        let parsed = parse(&src).unwrap();
+        let diags = validate(&parsed.spec, &parsed.state_lines);
+        assert!(!diags.iter().any(|d| d.code == "undeclared-object"));
+    }
+
+    #[test]
+    fn coverage_lists_rules_that_guard_nothing() {
+        let (spec, _) = spec_with(r#"state S -> call(Bash, "x") -> TERMINATE("d")"#);
+        let cov = coverage(&spec);
+        assert!(cov.rules.iter().all(|(_, states)| states.is_empty()));
+        assert_eq!(
+            cov.untyped_calls,
+            vec![("S".to_string(), "Bash".to_string())]
+        );
     }
 }

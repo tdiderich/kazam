@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 
-use super::ast::{CacheBlock, InvariantRule};
+use super::ast::{CacheBlock, InvariantRule, ToolEffect};
 use super::parser;
 
 /// What a spec's `import` lines transitively pull in.
@@ -19,6 +19,8 @@ use super::parser;
 pub struct ResolvedImports {
     pub invariants: Vec<InvariantRule>,
     pub cache: Vec<CacheBlock>,
+    pub objects: Vec<String>,
+    pub tool_effects: Vec<ToolEffect>,
 }
 
 /// Resolve `imports` (as declared by the file at `spec_path`) into the full,
@@ -91,6 +93,17 @@ fn resolve_one(
     chain.pop();
 
     resolved.invariants.extend(fragment.invariants);
+    // The same fragment reached by two import paths must not double up.
+    for object in fragment.objects {
+        if !resolved.objects.contains(&object) {
+            resolved.objects.push(object);
+        }
+    }
+    for effect in fragment.tool_effects {
+        if !resolved.tool_effects.contains(&effect) {
+            resolved.tool_effects.push(effect);
+        }
+    }
     for block in fragment.cache {
         merge_cache_block(&mut resolved.cache, block)
             .with_context(|| format!("while resolving import {:?}", import))?;

@@ -48,6 +48,10 @@ pub enum Command {
         /// flag for zero behavior change.
         #[arg(long)]
         tools: Option<PathBuf>,
+        /// Also print, per invariant, the states it applies to. A rule that
+        /// lists none guards nothing the validator can see.
+        #[arg(long)]
+        coverage: bool,
     },
     /// Print the AGL execution-semantics preamble (the "How to execute an
     /// AGL graph" primer that compiled skills carry) for embedding in
@@ -70,8 +74,23 @@ pub enum Command {
     /// state that owns them. A plan preview, not the graph's source syntax.
     Flow {
         /// Path to the .agl spec file, or a bare name resolved against
-        /// ~/.kazam/agl/specs/<name>.agl
-        path: PathBuf,
+        /// ~/.kazam/agl/specs/<name>.agl. With --landscape, a directory of
+        /// specs (default ~/.kazam/agl/specs).
+        path: Option<PathBuf>,
+        /// "ascii" (default) or "mermaid"
+        #[arg(long, default_value = "ascii")]
+        format: String,
+        /// Mermaid graph across every spec in a directory: fan edges
+        /// between specs and the systems each one writes to
+        #[arg(long)]
+        landscape: bool,
+    },
+    /// Compare compiled skills in a directory (each `<name>/SKILL.md`)
+    /// against the specs in ~/.kazam/agl/specs: no source spec, source
+    /// deprecated, or compiled copy out of date. Exits 1 on any drift.
+    Drift {
+        /// A skills directory, e.g. a plugin's `skills/` folder
+        dir: PathBuf,
     },
     /// Compile a validated .agl spec (imports resolved) into a portable
     /// skill document for an LLM coding tool
@@ -128,13 +147,23 @@ pub enum Command {
 
 pub fn run(command: Command) -> Result<()> {
     match command {
-        Command::Validate { path, json, tools } => run_validate(&path, json, tools.as_deref()),
+        Command::Validate {
+            path,
+            json,
+            tools,
+            coverage,
+        } => run_validate(&path, json, tools.as_deref(), coverage),
         Command::Reference => {
             println!("{}", skill::primer());
             Ok(())
         }
         Command::Export { path, format, out } => run_export(&path, &format, out.as_deref()),
-        Command::Flow { path } => run_flow(&path),
+        Command::Flow {
+            path,
+            format,
+            landscape,
+        } => run_flow(path.as_deref(), &format, landscape),
+        Command::Drift { dir } => run_drift(&dir),
         Command::Skill { path, target, out } => run_skill(&path, target, out.as_deref()),
         Command::Load {
             scope,
@@ -194,6 +223,8 @@ fn resolve_spec_path(path: &Path) -> Result<PathBuf> {
 /// imported cache blocks go through identical conflict handling.
 fn merge_resolved(parsed: &mut parser::Parsed, resolved: resolver::ResolvedImports) -> Result<()> {
     parsed.spec.invariants.extend(resolved.invariants);
+    parsed.spec.objects.extend(resolved.objects);
+    parsed.spec.tool_effects.extend(resolved.tool_effects);
     for block in resolved.cache {
         resolver::merge_cache_block(&mut parsed.spec.cache, block)?;
     }
@@ -223,7 +254,7 @@ fn load_tool_manifest(path: &Path) -> Result<HashSet<String>> {
     Ok(names.into_iter().collect())
 }
 
-fn run_validate(path: &Path, json: bool, tools: Option<&Path>) -> Result<()> {
+fn run_validate(path: &Path, json: bool, tools: Option<&Path>, coverage: bool) -> Result<()> {
     let resolved_path = resolve_spec_path(path)?;
     let src = read_source(&resolved_path)?;
     let mut parsed = match parser::parse(&src) {
@@ -292,6 +323,12 @@ fn run_validate(path: &Path, json: bool, tools: Option<&Path>) -> Result<()> {
     } else {
         println!("{}", resolved_path.display());
         println!("{}", validator::format_pretty(&diags));
+        if coverage {
+            print!(
+                "{}",
+                validator::format_coverage(&validator::coverage(&parsed.spec))
+            );
+        }
     }
 
     if has_errors {
@@ -318,10 +355,114 @@ fn run_export(path: &Path, format: &str, out: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn run_flow(path: &Path) -> Result<()> {
+fn specs_dir() -> Result<PathBuf> {
+    Ok(home_dir()?.join(".kazam").join("agl").join("specs"))
+}
+
+/// Every `*.agl` directly in `dir` that parses and resolves, sorted by path.
+/// Broken specs are skipped: these callers report across a folder and one
+/// bad file shouldn't hide the rest.
+fn load_specs_in(dir: &Path) -> Result<Vec<(PathBuf, parser::Parsed)>> {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("failed to read {}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|p| p.extension().and_then(|ext| ext.to_str()) == Some("agl"))
+        .collect();
+    paths.sort();
+    Ok(paths
+        .into_iter()
+        .filter_map(|p| load_spec(&p).ok().map(|parsed| (p, parsed)))
+        .collect())
+}
+
+fn run_flow(path: Option<&Path>, format: &str, landscape: bool) -> Result<()> {
+    if landscape {
+        let dir = match path {
+            Some(p) => p.to_path_buf(),
+            None => specs_dir()?,
+        };
+        let specs: Vec<ast::AglSpec> = load_specs_in(&dir)?
+            .into_iter()
+            .map(|(_, parsed)| parsed.spec)
+            .collect();
+        print!("{}", skill::render_landscape(&specs));
+        return Ok(());
+    }
+    let Some(path) = path else {
+        bail!("give a spec path or name, or pass --landscape");
+    };
     let resolved_path = resolve_spec_path(path)?;
     let parsed = load_spec(&resolved_path)?;
-    print!("{}", skill::render_ascii_flow(&parsed.spec));
+    match format {
+        "ascii" => print!("{}", skill::render_ascii_flow(&parsed.spec)),
+        "mermaid" => print!("{}", skill::render_mermaid(&parsed.spec)),
+        other => bail!("unsupported flow format '{other}' (use 'ascii' or 'mermaid')"),
+    }
+    Ok(())
+}
+
+/// The compiled document minus its Postflight footer, which carries a
+/// machine path and so never matches across machines.
+fn without_postflight(doc: &str) -> &str {
+    doc.split("\n## Postflight")
+        .next()
+        .unwrap_or(doc)
+        .trim_end()
+}
+
+fn run_drift(dir: &Path) -> Result<()> {
+    let specs = load_specs_in(&specs_dir()?)?;
+    let mut skill_dirs: Vec<PathBuf> = std::fs::read_dir(dir)
+        .with_context(|| format!("failed to read {}", dir.display()))?
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .filter(|p| p.join("SKILL.md").is_file())
+        .collect();
+    skill_dirs.sort();
+
+    let mut drifted = 0;
+    for skill_dir in skill_dirs {
+        let doc = read_source(&skill_dir.join("SKILL.md"))?;
+        // Only compiled AGL skills are in scope; hand-written ones pass by.
+        if !doc.contains("## How to execute an AGL graph") {
+            continue;
+        }
+        let dir_name = skill_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let front_name = doc
+            .lines()
+            .find_map(|l| l.strip_prefix("name: "))
+            .unwrap_or("")
+            .trim();
+        let found = specs.iter().find(|(_, parsed)| {
+            let name = skill::resolved_skill_name(&parsed.spec);
+            name == front_name || name == dir_name
+        });
+        let verdict = match found {
+            None => "no-spec".to_string(),
+            Some((_, parsed)) if parsed.spec.status.as_deref() == Some("deprecated") => {
+                "deprecated".to_string()
+            }
+            Some((_, parsed)) => {
+                let templates = resolve_referenced_templates(&parsed.spec)?;
+                let fresh = skill::render(&parsed.spec, skill::Target::Claude, &templates);
+                if without_postflight(&fresh) == without_postflight(&doc) {
+                    "ok".to_string()
+                } else {
+                    "stale".to_string()
+                }
+            }
+        };
+        if verdict != "ok" {
+            drifted += 1;
+        }
+        println!("{verdict:<10} {dir_name}");
+    }
+    if drifted > 0 {
+        println!("\n{drifted} skill(s) drifted from their source spec");
+        std::process::exit(1);
+    }
     Ok(())
 }
 
@@ -578,6 +719,9 @@ fn run_load(scope: Scope, out: Option<&Path>, isolated: bool) -> Result<()> {
             (parsed, diags)
         });
         match outcome {
+            Ok((parsed, _)) if parsed.spec.status.as_deref() == Some("deprecated") => {
+                skipped.push((spec_path, "status: deprecated".to_string()));
+            }
             Ok((parsed, diags)) if !validator::has_errors(&diags) => {
                 let name = skill::resolved_skill_name(&parsed.spec);
                 // An explicit --out beats everything; otherwise this spec's own

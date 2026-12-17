@@ -1193,6 +1193,7 @@ Validate an .agl spec: parse it, resolve its imports, then run the static graph 
 |---|---|---|
 | `--json` |  | Emit machine-readable JSON instead of the human-readable report |
 | `--tools` |  | Optional flat JSON array of dotted `Server.method` tool names. When given, warns about any call()/map() function in the flow that isn't listed. This is a name-existence check only, not schema validation - the manifest is hand-maintained and has no notion of a server's actual tool/argument schema. Omit this flag for zero behavior change |
+| `--coverage` |  | Also print, per invariant, the states it applies to. A rule that lists none guards nothing the validator can see |
 
 ##### `kazam agl reference`
 
@@ -1213,7 +1214,18 @@ Compile an .agl spec into a token-dense agent system-prompt block
 
 Print a top-to-bottom ASCII rendering of a spec's flow - states, actions, and transitions, with branches fanned out underneath the state that owns them. A plan preview, not the graph's source syntax
 
-- `path` - Path to the .agl spec file, or a bare name resolved against ~/.kazam/agl/specs/<name>.agl
+- `path` - Path to the .agl spec file, or a bare name resolved against ~/.kazam/agl/specs/<name>.agl. With --landscape, a directory of specs (default ~/.kazam/agl/specs)
+
+| Flag | Default | Description |
+|---|---|---|
+| `--format` | `ascii` | "ascii" (default) or "mermaid" |
+| `--landscape` |  | Mermaid graph across every spec in a directory: fan edges between specs and the systems each one writes to |
+
+##### `kazam agl drift`
+
+Compare compiled skills in a directory (each `<name>/SKILL.md`) against the specs in ~/.kazam/agl/specs: no source spec, source deprecated, or compiled copy out of date. Exits 1 on any drift
+
+- `dir` - A skills directory, e.g. a plugin's `skills/` folder
 
 ##### `kazam agl skill`
 
