@@ -547,8 +547,9 @@ fn target_matches(rule_target: &str, haystack: &str) -> bool {
         .contains(&rule_target.to_lowercase())
 }
 
-/// Every object `state` touches with `kind`: its own `writes()`/`reads()`
-/// plus whatever the imported model says its tool touches.
+/// Every object `state` touches with `kind`. Its own `writes()`/`reads()`
+/// win: a state that says what it touches knows better than the model's
+/// per-tool default, which is only used when the state says nothing.
 pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) -> Vec<String> {
     let mut out: Vec<String> = state
         .effects
@@ -556,6 +557,9 @@ pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) ->
         .filter(|e| e.kind == kind)
         .map(|e| e.object.clone())
         .collect();
+    if !out.is_empty() {
+        return out;
+    }
     let function = match &state.action {
         StateAction::Call { function, .. } | StateAction::Map { function, .. } => function,
         _ => return out,
@@ -568,12 +572,17 @@ pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) ->
     out
 }
 
-/// `hubspot` covers `hubspot` and `hubspot.company`, never `hubspot_x`.
+fn is_under(child: &str, parent: &str) -> bool {
+    child
+        .strip_prefix(parent)
+        .is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// A rule on `hubspot` covers `hubspot` and `hubspot.company`, never
+/// `hubspot_x`. It also runs the other way: an effect on all of `hubspot`
+/// may touch `hubspot.company`, so a rule on the child applies too.
 fn covers(rule_target: &str, object: &str) -> bool {
-    object == rule_target
-        || object
-            .strip_prefix(rule_target)
-            .is_some_and(|rest| rest.starts_with('.'))
+    object == rule_target || is_under(object, rule_target) || is_under(rule_target, object)
 }
 
 /// Typed match: a rule about a read verb looks at read effects, any other
@@ -1415,6 +1424,14 @@ mod model_tests {
         assert!(!codes(gated).contains(&"invariant-violation"));
         let tool_ungated = r#"state W -> call(HubSpot.manage, a) -> TERMINATE("d")"#;
         assert!(codes(tool_ungated).contains(&"invariant-violation"));
+        // A state's own effect replaces the tool default.
+        let narrowed =
+            r#"state W -> call(HubSpot.manage, a) writes(slack.draft) -> TERMINATE("d")"#;
+        let (spec, _) = spec_with(narrowed);
+        assert_eq!(
+            effective_effects(&spec, &spec.flow[0], EffectKind::Write),
+            vec!["slack.draft".to_string()]
+        );
     }
 
     #[test]
@@ -1431,7 +1448,8 @@ mod model_tests {
         assert!(covers("hubspot", "hubspot.company"));
         assert!(covers("hubspot", "hubspot"));
         assert!(!covers("hubspot", "hubspot_company"));
-        assert!(!covers("hubspot.company", "hubspot"));
+        assert!(covers("hubspot.company", "hubspot"));
+        assert!(!covers("hubspot.company", "hubspot.deal"));
     }
 
     #[test]
