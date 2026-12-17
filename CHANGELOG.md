@@ -6,6 +6,8 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.33.0] - 2026-12-17
+
 ### Added
 - AGL typed effects: `writes(obj)` / `reads(obj)` on a state, and a shared model in fragments (`system NAME { store a }`, `tool NAME writes OBJ`). `kazam agl validate` matches invariants on them by dotted prefix, so a Bash state or an oddly named tool is checked like any other, and `deny: write(x)` with no clause is now enforced on declared effects. `validate --coverage` lists the states each invariant applies to and every call with no declared effect.
 - AGL `phase NAME { ... }` blocks inside `flow`, and `status: live | deprecated` in the spec header (`kazam agl load` skips deprecated specs).
