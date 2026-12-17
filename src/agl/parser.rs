@@ -42,8 +42,9 @@ pub struct Parsed {
 }
 
 /// An importable fragment file: zero or more leading `import` lines, then
-/// zero or more named `cache { ... }` blocks, then an optional top-level
-/// `invariant { ... }` block. No `spec` wrapper, no `in`/`out`.
+/// any mix of `cache { ... }`, `system { ... }` and `tool ...` declarations,
+/// then an optional top-level `invariant { ... }` block. No `spec` wrapper,
+/// no `in`/`out`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFragment {
     pub invariants: Vec<InvariantRule>,
@@ -158,9 +159,9 @@ pub fn parse(src: &str) -> Result<Parsed, ParseError> {
     Ok(parsed)
 }
 
-/// Parse an importable fragment file: leading `import` lines, then zero or
-/// more named `cache { ... }` blocks, then an optional `invariant { ... }`
-/// block, in that order, nothing else.
+/// Parse an importable fragment file: leading `import` lines, then any mix
+/// of `cache`, `system` and `tool` declarations, then an optional
+/// `invariant { ... }` block, nothing else.
 pub fn parse_fragment(src: &str) -> Result<ParsedFragment, ParseError> {
     let toks = lex(src)?;
     let mut cur = Cursor::new(&toks, src);
@@ -335,6 +336,12 @@ fn parse_spec(cur: &mut Cursor) -> Result<Parsed, ParseError> {
     };
 
     let cache = parse_cache_blocks(cur)?;
+
+    if cur.at_kw("system") || cur.at_kw("tool") {
+        return Err(cur.err(
+            "'system' and 'tool' declarations belong in an imported fragment, not in a spec",
+        ));
+    }
 
     let invariants = if matches!(cur.peek(), Some(TokKind::Ident(s)) if s == "invariant") {
         parse_invariant_block(cur)?
@@ -572,6 +579,7 @@ fn parse_flow_block(cur: &mut Cursor) -> Result<FlowParts, ParseError> {
     let mut branches = HashMap::new();
     let mut state_lines = HashMap::new();
     let mut phase: Option<String> = None;
+    let mut phases_seen: Vec<String> = Vec::new();
 
     loop {
         match cur.peek() {
@@ -580,7 +588,12 @@ fn parse_flow_block(cur: &mut Cursor) -> Result<FlowParts, ParseError> {
                     return Err(cur.err("phase blocks cannot nest"));
                 }
                 cur.expect_kw("phase")?;
-                phase = Some(cur.expect_ident()?);
+                let name = cur.expect_ident()?;
+                if phases_seen.contains(&name) {
+                    return Err(cur.err(format!("phase '{name}' is declared twice")));
+                }
+                phases_seen.push(name.clone());
+                phase = Some(name);
                 cur.expect_punct(&TokKind::LBrace, "'{'")?;
             }
             Some(TokKind::RBrace) if phase.is_some() => {
@@ -1138,5 +1151,55 @@ mod tests {
         let fragment = parse_fragment(src).expect("cache + invariant fragment should parse");
         assert_eq!(fragment.cache.len(), 1);
         assert_eq!(fragment.invariants.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    fn flow_err(flow: &str) -> String {
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ {flow} }} }}");
+        parse(&src).unwrap_err().message
+    }
+
+    const S: &str = r#"state S -> call(Bash, "x") -> TERMINATE("d")"#;
+
+    #[test]
+    fn phase_errors_are_specific() {
+        assert!(flow_err(&format!("phase A {{ phase B {{ {S} }} }}")).contains("cannot nest"));
+        assert!(flow_err(&format!("phase A {{ {S} }} phase A {{ }}")).contains("declared twice"));
+        // An unclosed phase eats the flow's brace, so the spec's own is missing.
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ phase A {{ {S} }} }}");
+        assert!(parse(&src).is_err());
+    }
+
+    #[test]
+    fn a_state_after_a_closed_phase_is_outside_it() {
+        let src = format!(
+            "spec T {{ in: a: str out: b: str flow {{ phase A {{ state P -> gate(g) -> next }} {S} }} }}"
+        );
+        let flow = parse(&src).unwrap().spec.flow;
+        assert_eq!(flow[0].phase.as_deref(), Some("A"));
+        assert_eq!(flow[1].phase, None);
+    }
+
+    #[test]
+    fn header_and_fragment_errors() {
+        let bad_status = "spec T { in: a: str out: b: str status: old flow { } }";
+        assert!(parse(bad_status)
+            .unwrap_err()
+            .message
+            .contains("status must be"));
+        let model_in_spec = "spec T { in: a: str out: b: str system x { } flow { } }";
+        assert!(parse(model_in_spec)
+            .unwrap_err()
+            .message
+            .contains("imported fragment"));
+        assert!(parse_fragment("tool X touches y").is_err());
+        assert!(parse_fragment("system x { table y }").is_err());
+        let ok = parse_fragment("system x { store y } tool T reads x.y, x").unwrap();
+        assert_eq!(ok.objects, vec!["x", "x.y"]);
+        assert_eq!(ok.tool_effects.len(), 2);
     }
 }

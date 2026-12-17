@@ -373,17 +373,21 @@ groups states for reading and changes nothing about order.
 ";
 
 fn render_effects(state: &StateNode) -> String {
+    // Source order, consecutive same-kind effects folded into one clause,
+    // so `reads(a) writes(b)` re-parses to the same list.
     let mut out = String::new();
-    for (kind, word) in [(EffectKind::Write, "writes"), (EffectKind::Read, "reads")] {
-        let objects: Vec<&str> = state
-            .effects
-            .iter()
-            .filter(|e| e.kind == kind)
-            .map(|e| e.object.as_str())
-            .collect();
-        if !objects.is_empty() {
-            out.push_str(&format!(" {word}({})", objects.join(", ")));
+    let mut prev: Option<EffectKind> = None;
+    for effect in &state.effects {
+        if prev == Some(effect.kind) {
+            out.insert_str(out.len() - 1, &format!(", {}", effect.object));
+        } else {
+            let word = match effect.kind {
+                EffectKind::Write => "writes",
+                EffectKind::Read => "reads",
+            };
+            out.push_str(&format!(" {word}({})", effect.object));
         }
+        prev = Some(effect.kind);
     }
     out
 }
@@ -445,8 +449,8 @@ pub fn render_mermaid(spec: &AglSpec) -> String {
     let mut out = String::from("flowchart TD\n");
     let mut edges = String::new();
     let mut ends = 0;
-    let mut writers: Vec<&str> = Vec::new();
-    let mut gates: Vec<&str> = Vec::new();
+    let mut writers: Vec<String> = Vec::new();
+    let mut gates: Vec<String> = Vec::new();
     let mut phase: Option<&str> = None;
     let mut edge = |from: &str, label: Option<&str>, target: &TransitionTarget, idx: usize| {
         let arrow = match label {
@@ -456,14 +460,16 @@ pub fn render_mermaid(spec: &AglSpec) -> String {
         match target {
             TransitionTarget::Next => {
                 if let Some(next) = spec.flow.get(idx + 1) {
-                    edges.push_str(&format!("  {from} {arrow} {}\n", next.name));
+                    edges.push_str(&format!("  s_{from} {arrow} s_{}\n", next.name));
                 }
             }
-            TransitionTarget::Goto(name) => edges.push_str(&format!("  {from} {arrow} {name}\n")),
+            TransitionTarget::Goto(name) => {
+                edges.push_str(&format!("  s_{from} {arrow} s_{name}\n"))
+            }
             TransitionTarget::Terminate(msg) => {
                 ends += 1;
                 edges.push_str(&format!(
-                    "  {from} {arrow} END{ends}([\"{}\"])\n",
+                    "  s_{from} {arrow} terminate_{ends}([\"{}\"])\n",
                     mermaid_text(msg)
                 ));
             }
@@ -476,7 +482,7 @@ pub fn render_mermaid(spec: &AglSpec) -> String {
                 out.push_str("  end\n");
             }
             if let Some(name) = &state.phase {
-                out.push_str(&format!("  subgraph {name}\n"));
+                out.push_str(&format!("  subgraph ph_{name}[\"{name}\"]\n"));
             }
             phase = state.phase.as_deref();
         }
@@ -488,13 +494,13 @@ pub fn render_mermaid(spec: &AglSpec) -> String {
         );
         if !writes.is_empty() {
             label.push_str(&format!("<br/>writes {}", writes.join(", ")));
-            writers.push(&state.name);
+            writers.push(format!("s_{}", state.name));
         }
         if matches!(state.action, StateAction::Gate { .. }) {
-            gates.push(&state.name);
-            out.push_str(&format!("  {}{{{{\"{label}\"}}}}\n", state.name));
+            gates.push(format!("s_{}", state.name));
+            out.push_str(&format!("  s_{}{{{{\"{label}\"}}}}\n", state.name));
         } else {
-            out.push_str(&format!("  {}[\"{label}\"]\n", state.name));
+            out.push_str(&format!("  s_{}[\"{label}\"]\n", state.name));
         }
         match &state.transition {
             TransitionTarget::Branch(name) => {
@@ -527,7 +533,7 @@ pub fn render_landscape(specs: &[AglSpec]) -> String {
     let mut systems: Vec<String> = Vec::new();
     let mut edges: Vec<String> = Vec::new();
     for spec in specs {
-        let tag = if spec.status.as_deref() == Some("deprecated") {
+        let tag = if spec.is_deprecated() {
             "<br/>deprecated"
         } else {
             ""
@@ -1154,7 +1160,7 @@ mod model_tests {
       status: deprecated
       flow {
         phase READ {
-          state LOOK -> call(Bash, "ls") reads(repo.files) -> branch
+          state LOOK -> call(Bash, "ls") reads(repo.files) writes(repo.branch) reads(repo.branch) -> branch
           branch LOOK {
             if found -> ASK
             if missing -> TERMINATE("nothing")
@@ -1198,10 +1204,10 @@ mod model_tests {
         let spec = parse(PHASED).unwrap().spec;
         let m = render_mermaid(&spec);
         assert!(m.starts_with("flowchart TD\n"));
-        assert!(m.contains("subgraph READ") && m.contains("subgraph WRITE"));
-        assert!(m.contains("ASK{{"));
-        assert!(m.contains("LOOK -->|\"found\"| ASK"));
-        assert!(m.contains("class SAVE write"));
-        assert!(m.contains("END1([\"nothing\"])"));
+        assert!(m.contains("subgraph ph_READ[\"READ\"]") && m.contains("subgraph ph_WRITE"));
+        assert!(m.contains("s_ASK{{"));
+        assert!(m.contains("s_LOOK -->|\"found\"| s_ASK"));
+        assert!(m.contains("class s_LOOK,s_SAVE write"));
+        assert!(m.contains("terminate_1([\"nothing\"])"));
     }
 }

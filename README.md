@@ -1223,7 +1223,7 @@ Print a top-to-bottom ASCII rendering of a spec's flow - states, actions, and tr
 
 ##### `kazam agl drift`
 
-Compare compiled skills in a directory (each `<name>/SKILL.md`) against the specs in ~/.kazam/agl/specs: no source spec, source deprecated, or compiled copy out of date. Exits 1 on any drift
+Compare compiled skills in a directory (each `<name>/SKILL.md`) against the specs in ~/.kazam/agl/specs: `no-spec`, `deprecated`, `stale` (compiled copy out of date) or `broken` (a template it needs can't be read). Claude-target skills only. Exits 1 on any drift
 
 - `dir` - A skills directory, e.g. a plugin's `skills/` folder
 

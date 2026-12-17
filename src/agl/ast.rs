@@ -60,6 +60,12 @@ pub struct AglSpec {
     pub branches: HashMap<String, BranchBlock>,
 }
 
+impl AglSpec {
+    pub fn is_deprecated(&self) -> bool {
+        self.status.as_deref() == Some("deprecated")
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct TypedParam {
     pub name: String,

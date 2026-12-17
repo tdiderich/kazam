@@ -547,9 +547,10 @@ fn target_matches(rule_target: &str, haystack: &str) -> bool {
         .contains(&rule_target.to_lowercase())
 }
 
-/// Every object `state` touches with `kind`. Its own `writes()`/`reads()`
-/// win: a state that says what it touches knows better than the model's
-/// per-tool default, which is only used when the state says nothing.
+/// Every object `state` touches with `kind`: its own `writes()`/`reads()`
+/// plus whatever the imported model says its tool touches. Always the union:
+/// letting a state's annotation replace the tool default would let it drop a
+/// guarded write.
 pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) -> Vec<String> {
     let mut out: Vec<String> = state
         .effects
@@ -557,9 +558,6 @@ pub fn effective_effects(spec: &AglSpec, state: &StateNode, kind: EffectKind) ->
         .filter(|e| e.kind == kind)
         .map(|e| e.object.clone())
         .collect();
-    if !out.is_empty() {
-        return out;
-    }
     let function = match &state.action {
         StateAction::Call { function, .. } | StateAction::Map { function, .. } => function,
         _ => return out,
@@ -588,10 +586,16 @@ fn covers(rule_target: &str, object: &str) -> bool {
 /// Typed match: a rule about a read verb looks at read effects, any other
 /// verb (write, create, send, merge...) at write effects.
 fn effect_matches(spec: &AglSpec, state: &StateNode, action: &str, target: &str) -> bool {
-    let kind = if READ_SYNONYMS.contains(&action.to_lowercase().as_str()) {
+    let action = action.to_lowercase();
+    let kind = if READ_SYNONYMS.contains(&action.as_str()) {
         EffectKind::Read
-    } else {
+    } else if WRITE_SYNONYMS.contains(&action.as_str()) {
         EffectKind::Write
+    } else {
+        // `merge`, `push`, `send`: narrower than "writes". A `gh pr create`
+        // state writes the pull request but does not merge it, so an effect
+        // can't prove or disprove these. They stay rules for the agent.
+        return false;
     };
     effective_effects(spec, state, kind)
         .iter()
@@ -647,7 +651,9 @@ pub fn coverage(spec: &AglSpec) -> Coverage {
                     target,
                     required_evaluate,
                 } => (
-                    format!("{action}({target}) without evaluate({required_evaluate})"),
+                    format!(
+                        "{action}({target}) without evaluate({required_evaluate}) (order not checked)"
+                    ),
                     action,
                     target,
                 ),
@@ -722,6 +728,18 @@ fn check_declared_objects(
 ) {
     if spec.objects.is_empty() {
         return;
+    }
+    for te in &spec.tool_effects {
+        if !spec.objects.contains(&te.object) {
+            diags.push(Diagnostic::warning(
+                "undeclared-object",
+                format!(
+                    "tool '{}' is mapped to '{}', which no imported system block declares",
+                    te.tool, te.object
+                ),
+                "<model>",
+            ));
+        }
     }
     for state in &spec.flow {
         for effect in &state.effects {
@@ -1395,7 +1413,7 @@ mod model_tests {
     tool HubSpot.manage writes hubspot.company
     invariant {
       deny: write(hubspot) without gate(human_approval)
-      deny: send(slack)
+      deny: write(slack)
     }"#;
 
     fn spec_with(flow: &str) -> (AglSpec, HashMap<String, usize>) {
@@ -1430,7 +1448,7 @@ mod model_tests {
         let (spec, _) = spec_with(narrowed);
         assert_eq!(
             effective_effects(&spec, &spec.flow[0], EffectKind::Write),
-            vec!["slack.draft".to_string()]
+            vec!["slack.draft".to_string(), "hubspot.company".to_string()]
         );
     }
 
@@ -1441,6 +1459,50 @@ mod model_tests {
         assert!(codes(flow).contains(&"invariant-violation"));
         let untyped = r#"state S -> call(Bash, "post to slack") -> TERMINATE("d")"#;
         assert!(!codes(untyped).contains(&"invariant-violation"));
+    }
+
+    #[test]
+    fn narrow_verbs_never_match_an_effect() {
+        let (mut spec, lines) = spec_with(
+            r#"state S -> call(Bash, "gh pr create") writes(hubspot.deal) -> TERMINATE("d")"#,
+        );
+        spec.invariants = vec![InvariantRule::DenyAlways {
+            action: "merge".into(),
+            target: "hubspot.deal".into(),
+        }];
+        assert!(validate(&spec, &lines).is_empty());
+        spec.invariants = vec![InvariantRule::DenyAlways {
+            action: "create".into(),
+            target: "hubspot".into(),
+        }];
+        assert!(has_errors(&validate(&spec, &lines)));
+    }
+
+    #[test]
+    fn deny_always_fires_on_a_tool_default_and_reads_match_read_rules() {
+        let (mut spec, lines) =
+            spec_with(r#"state S -> call(HubSpot.manage, a) -> TERMINATE("d")"#);
+        spec.invariants = vec![InvariantRule::DenyAlways {
+            action: "write".into(),
+            target: "hubspot.company".into(),
+        }];
+        assert!(has_errors(&validate(&spec, &lines)));
+        let (mut spec, lines) =
+            spec_with(r#"state S -> call(Bash, "x") reads(slack.draft) -> TERMINATE("d")"#);
+        spec.invariants = vec![InvariantRule::DenyAlways {
+            action: "read".into(),
+            target: "slack".into(),
+        }];
+        assert!(has_errors(&validate(&spec, &lines)));
+    }
+
+    #[test]
+    fn a_tool_mapped_to_an_unknown_object_warns() {
+        let (mut spec, lines) = spec_with(r#"state S -> call(Bash, "x") -> TERMINATE("d")"#);
+        spec.tool_effects[0].object = "hubspto.company".into();
+        assert!(validate(&spec, &lines)
+            .iter()
+            .any(|d| d.code == "undeclared-object" && d.location == "<model>"));
     }
 
     #[test]

@@ -4,6 +4,16 @@ All notable changes to kazam are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- AGL typed effects: `writes(obj)` / `reads(obj)` on a state, and a shared model in fragments (`system NAME { store a }`, `tool NAME writes OBJ`). `kazam agl validate` matches invariants on them by dotted prefix, so a Bash state or an oddly named tool is checked like any other, and `deny: write(x)` with no clause is now enforced on declared effects. `validate --coverage` lists the states each invariant applies to and every call with no declared effect.
+- AGL `phase NAME { ... }` blocks inside `flow`, and `status: live | deprecated` in the spec header (`kazam agl load` skips deprecated specs).
+- `kazam agl flow --format mermaid` for one spec and `kazam agl flow --landscape [dir]` across a folder: fan edges and the systems each spec writes to.
+- `kazam agl drift <skills-dir>`: compares compiled skills against `~/.kazam/agl/specs` and reports `no-spec`, `deprecated`, `stale`, `broken` or `ok`.
+
+Specs that use none of this compile to the same output as before.
+
 ## [1.32.0] - 2026-11-04
 
 ### Added

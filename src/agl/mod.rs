@@ -50,7 +50,7 @@ pub enum Command {
         tools: Option<PathBuf>,
         /// Also print, per invariant, the states it applies to. A rule that
         /// lists none guards nothing the validator can see.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         coverage: bool,
     },
     /// Print the AGL execution-semantics preamble (the "How to execute an
@@ -86,8 +86,9 @@ pub enum Command {
         landscape: bool,
     },
     /// Compare compiled skills in a directory (each `<name>/SKILL.md`)
-    /// against the specs in ~/.kazam/agl/specs: no source spec, source
-    /// deprecated, or compiled copy out of date. Exits 1 on any drift.
+    /// against the specs in ~/.kazam/agl/specs: `no-spec`, `deprecated`,
+    /// `stale` (compiled copy out of date) or `broken` (a template it needs
+    /// can't be read). Claude-target skills only. Exits 1 on any drift.
     Drift {
         /// A skills directory, e.g. a plugin's `skills/` folder
         dir: PathBuf,
@@ -371,7 +372,13 @@ fn load_specs_in(dir: &Path) -> Result<Vec<(PathBuf, parser::Parsed)>> {
     paths.sort();
     Ok(paths
         .into_iter()
-        .filter_map(|p| load_spec(&p).ok().map(|parsed| (p, parsed)))
+        .filter_map(|p| match load_spec(&p) {
+            Ok(parsed) => Some((p, parsed)),
+            Err(e) => {
+                eprintln!("skipped {e}");
+                None
+            }
+        })
         .collect())
 }
 
@@ -422,8 +429,9 @@ fn run_drift(dir: &Path) -> Result<()> {
     let mut drifted = 0;
     for skill_dir in skill_dirs {
         let doc = read_source(&skill_dir.join("SKILL.md"))?;
-        // Only compiled AGL skills are in scope; hand-written ones pass by.
-        if !doc.contains("## How to execute an AGL graph") {
+        // Only Claude-target compiled AGL skills are in scope: hand-written
+        // skills and Cursor/Codex blocks (no frontmatter) pass by.
+        if !doc.starts_with("---") || !doc.contains("## How to execute an AGL graph") {
             continue;
         }
         let dir_name = skill_dir
@@ -437,22 +445,25 @@ fn run_drift(dir: &Path) -> Result<()> {
             .trim();
         let found = specs.iter().find(|(_, parsed)| {
             let name = skill::resolved_skill_name(&parsed.spec);
-            name == front_name || name == dir_name
+            // A published skill may carry an `-agl` suffix its spec doesn't.
+            [front_name, dir_name.as_str()]
+                .iter()
+                .any(|n| *n == name || n.strip_suffix("-agl") == Some(name.as_str()))
         });
         let verdict = match found {
             None => "no-spec".to_string(),
-            Some((_, parsed)) if parsed.spec.status.as_deref() == Some("deprecated") => {
-                "deprecated".to_string()
-            }
-            Some((_, parsed)) => {
-                let templates = resolve_referenced_templates(&parsed.spec)?;
-                let fresh = skill::render(&parsed.spec, skill::Target::Claude, &templates);
-                if without_postflight(&fresh) == without_postflight(&doc) {
-                    "ok".to_string()
-                } else {
-                    "stale".to_string()
+            Some((_, parsed)) if parsed.spec.is_deprecated() => "deprecated".to_string(),
+            Some((_, parsed)) => match resolve_referenced_templates(&parsed.spec) {
+                Err(_) => "broken".to_string(),
+                Ok(templates) => {
+                    let fresh = skill::render(&parsed.spec, skill::Target::Claude, &templates);
+                    if without_postflight(&fresh) == without_postflight(&doc) {
+                        "ok".to_string()
+                    } else {
+                        "stale".to_string()
+                    }
                 }
-            }
+            },
         };
         if verdict != "ok" {
             drifted += 1;
@@ -719,7 +730,7 @@ fn run_load(scope: Scope, out: Option<&Path>, isolated: bool) -> Result<()> {
             (parsed, diags)
         });
         match outcome {
-            Ok((parsed, _)) if parsed.spec.status.as_deref() == Some("deprecated") => {
+            Ok((parsed, _)) if parsed.spec.is_deprecated() => {
                 skipped.push((spec_path, "status: deprecated".to_string()));
             }
             Ok((parsed, diags)) if !validator::has_errors(&diags) => {
