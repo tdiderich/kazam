@@ -160,6 +160,31 @@ fn check_tool_dependencies(
     }
 }
 
+/// The specs a flow fans out to, by spec name.
+pub fn fanned_specs(spec: &AglSpec) -> HashSet<&str> {
+    spec.flow
+        .iter()
+        .filter_map(|s| match &s.action {
+            StateAction::Fan { spec_name, .. } => Some(spec_name.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Drop `unused-tool-dependency` warnings for tools a fanned spec requires.
+/// A parent lists them so preflight fails before its first write, not when
+/// the child starts.
+pub fn drop_unused_required_by_children(diags: &mut Vec<Diagnostic>, child_requires: &[String]) {
+    diags.retain(|d| {
+        d.code != "unused-tool-dependency"
+            || !child_requires.iter().any(|t| {
+                d.message
+                    .to_lowercase()
+                    .starts_with(&format!("'{}' ", t.to_lowercase()))
+            })
+    });
+}
+
 /// Opt-in tool-name existence check: for every `call(...)`/`map(...)` in the
 /// flow, warn if its function string isn't present in `manifest` (an
 /// exact/case-insensitive match against a flat list of dotted
@@ -1308,6 +1333,25 @@ mod tests {
         assert!(!diags
             .iter()
             .any(|d| d.code == "undeclared-tool-dependency" || d.code == "unused-tool-dependency"));
+    }
+
+    #[test]
+    fn unused_tool_warning_drops_when_a_fanned_spec_requires_it() {
+        let mut diags = vec![
+            Diagnostic::warning(
+                "unused-tool-dependency",
+                "'Srv.a' is listed in requires: but no state in the flow calls it",
+                "<spec>",
+            ),
+            Diagnostic::warning(
+                "unused-tool-dependency",
+                "'Srv.ab' is listed in requires: but no state in the flow calls it",
+                "<spec>",
+            ),
+        ];
+        drop_unused_required_by_children(&mut diags, &["srv.a".to_string()]);
+        assert_eq!(diags.len(), 1);
+        assert!(diags[0].message.starts_with("'Srv.ab'"));
     }
 
     #[test]

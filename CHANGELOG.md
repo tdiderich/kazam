@@ -12,6 +12,9 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `kazam agl flow --format mermaid` for one spec and `kazam agl flow --landscape [dir]` across a folder: fan edges and the systems each spec writes to.
 - `kazam agl drift <skills-dir>`: compares compiled skills against `~/.kazam/agl/specs` and reports `no-spec`, `deprecated`, `stale`, `broken` or `ok`.
 
+### Changed
+- `kazam agl validate` no longer warns `unused-tool-dependency` for a tool that a spec the flow fans out to lists in its own `requires:`. A parent carries those so preflight fails before its first write.
+
 Specs that use none of this compile to the same output as before.
 
 ## [1.32.0] - 2026-11-04

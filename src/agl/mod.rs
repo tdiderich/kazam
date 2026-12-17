@@ -300,6 +300,10 @@ fn run_validate(path: &Path, json: bool, tools: Option<&Path>, coverage: bool) -
             &parsed.state_lines,
         ));
     }
+    validator::drop_unused_required_by_children(
+        &mut diags,
+        &fanned_requires(&parsed.spec, &resolved_path),
+    );
     let has_errors = validator::has_errors(&diags);
 
     if json {
@@ -354,6 +358,26 @@ fn run_export(path: &Path, format: &str, out: Option<&Path>) -> Result<()> {
         None => print!("{rendered}"),
     }
     Ok(())
+}
+
+/// `requires:` of every spec this one fans out to, read from the `.agl`
+/// files beside it. Files that don't parse are ignored.
+fn fanned_requires(spec: &ast::AglSpec, spec_path: &Path) -> Vec<String> {
+    let fanned = validator::fanned_specs(spec);
+    let Some(entries) = spec_path.parent().and_then(|d| std::fs::read_dir(d).ok()) else {
+        return Vec::new();
+    };
+    if fanned.is_empty() {
+        return Vec::new();
+    }
+    entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().and_then(|ext| ext.to_str()) == Some("agl"))
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .filter_map(|src| parser::parse(&src).ok())
+        .filter(|p| fanned.contains(p.spec.name.as_str()))
+        .flat_map(|p| p.spec.requires)
+        .collect()
 }
 
 fn specs_dir() -> Result<PathBuf> {
