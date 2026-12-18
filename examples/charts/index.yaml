@@ -1,4 +1,5 @@
 title: Compare categories
+shell: standard
 components:
   - type: chart
     kind: bar

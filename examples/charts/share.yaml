@@ -1,4 +1,5 @@
 title: See the breakdown
+shell: standard
 components:
   - type: chart
     kind: pie

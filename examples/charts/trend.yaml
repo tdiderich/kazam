@@ -1,4 +1,5 @@
 title: See a trend
+shell: standard
 components:
   - type: chart
     kind: timeseries
