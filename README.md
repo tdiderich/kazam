@@ -239,26 +239,26 @@ The `--local` flag (default) binds to 127.0.0.1. The `--remote` flag binds to 0.
 
 ## AI tool packs
 
-Your org's private knowledge, compiled into every engineer's AI tools. `kazam install` pulls a pack page from your curata instance and writes managed blocks into CLAUDE.md / .cursorrules - drift-tracked against the source, so you know when local copies fall behind:
+`kazam install` fetches a pack page from a compatible pack server and writes managed blocks into `CLAUDE.md` or `.cursorrules`. `kazam check` detects drift against the source. The hosts below are examples, not the Curata app:
 
 ```bash
 # Fetch a pack page and write CLAUDE.md + .cursorrules
-kazam install curata.ai/pages/pack-maze-engineering-standards
+kazam install packs.example.com/pages/pack-maze-engineering-standards
 
 # Private instances: pass a key, or set KAZAM_CURATA_API_KEY
-kazam install my-curata.internal/pages/company-standards --api-key <key>
+kazam install packs.example.com/pages/company-standards --api-key <key>
 
 # Public pack, no key needed (the shareable /p/ URL)
-kazam install curata.ai/p/maze/company-standards
+kazam install packs.example.com/p/maze/company-standards
 
 # Pick which tools to write, regardless of what the pack declares
-kazam install curata.ai/pages/company-standards --cli claude,agents
+kazam install packs.example.com/pages/company-standards --cli claude,agents
 
 # Check installed packs for drift against their source pages
 kazam check
 ```
 
-A pack is an ordinary curata page (see the `ai-tool-pack` template) carrying a top-level `pack:` block:
+A pack is a Kazam YAML page (see the `ai-tool-pack` template) carrying a top-level `pack:` block:
 
 ```yaml
 pack:
@@ -269,10 +269,10 @@ Targets map to files: `claude` (CLAUDE.md), `cursor` (.cursorrules), `agents` (A
 
 ### Private registry: bare names and listing
 
-Point at your org's curata instance once and every pack command drops the host. Your private packs never leave your instance - no public registry involved:
+Set your pack server URL once to use bare pack names without a public registry:
 
 ```bash
-export KAZAM_CURATA_URL=https://curata.internal
+export KAZAM_CURATA_URL=https://packs.example.com
 
 # Bare pack name - resolves against KAZAM_CURATA_URL
 kazam install company-standards
@@ -288,7 +288,7 @@ Without `KAZAM_CURATA_URL` set, a bare name refuses with the exact env var to se
 A page can carry a top-level `skill:` block instead of (or alongside) `pack:`. `--as-skill` compiles it into a Claude Code skill (`.claude/skills/<slug>/SKILL.md`, YAML frontmatter + markdown body) rather than writing into CLAUDE.md/.cursorrules:
 
 ```bash
-kazam install curata.ai/pages/org-chart-sync --as-skill
+kazam install packs.example.com/pages/org-chart-sync --as-skill
 ```
 
 `--as-skill` is mutually exclusive with `--cli` (a skill install has one destination, not a choice of targets). `skill.trigger` becomes the frontmatter `description:`; `skill.requires` renders as an informational "## Requires" section. `kazam check` scans `.claude/skills/*/SKILL.md` for drift the same way it scans rules files, and tags each entry `[skill]` or `[rules]` so you can tell installs apart at a glance.
@@ -298,8 +298,8 @@ kazam install curata.ai/pages/org-chart-sync --as-skill
 `kazam install` defaults to a **user** install (`~/.claude`), so a personal guardrail pack (a voice or de-AI ruleset) applies to every project you work in:
 
 ```bash
-kazam install curata.ai/p/maze/voice-rules --user --allow-hooks   # explicit
-kazam install curata.ai/p/maze/voice-rules --allow-hooks          # same (user is default)
+kazam install packs.example.com/p/maze/voice-rules --user --allow-hooks   # explicit
+kazam install packs.example.com/p/maze/voice-rules --allow-hooks          # same (user is default)
 ```
 
 Use `--repo` to pin the install to the current project instead (writes the project's `CLAUDE.md`, `.cursorrules`, etc.). An explicit `--dir` also implies repo scope. When you pass neither flag and the terminal is interactive, install asks which scope you want.
@@ -332,25 +332,14 @@ Pages without the marker are refused (`--force` overrides), and pages with unfil
 - Multiple packs coexist, one block per pack slug.
 - The block header records source URL and content hash, so drift against the source page is detectable.
 
-Because packs are pages, they inherit everything the platform already does: versioning, annotations, freshness tracking, search, and MCP access.
+Pack pages use the same YAML page format that Kazam builds locally.
 
-## curata - the hosted platform
+## Curata
 
-**kazam** is the OSS engine. A Rust CLI that builds structured YAML pages into themed HTML, with freshness tracking, sidecar annotations, and an MCP server. Free forever, MIT licensed.
-
-**curata** ([github.com/tdiderich/curata](https://github.com/tdiderich/curata)) is the OSS app. A Next.js dashboard for browsing, annotating, and managing kazam pages. Deploy with Docker Compose, expose an API for agents, and serve an MCP server so any AI client can read and write your knowledge base directly. Also MIT licensed.
-
-**curata.ai** ([curata.ai](https://curata.ai)) is the hosted cloud: shared infrastructure for your whole organization's coding agents, not just one machine. Free to use, sign up, connect your agent via MCP, and start capturing AI outputs.
-
-Connect via the built-in MCP server - add this to your editor's MCP config:
-
-```json
-{ "type": "url", "url": "https://curata.ai/api/mcp/stream" }
-```
-
-**The knowledge loop:** agents write structured pages → humans review and annotate in curata → agents read the annotations on the next cycle → the knowledge base compounds over time. Each annotation narrows what the agent needs to reconsider; each refresh closes the loop.
-
-See [PRODUCT.md](PRODUCT.md) for the full product plan.
+[Curata](https://curata.ai) is a separate app for making and sharing little
+tools for everyday life, like checklists, meal planners, and potluck sign-ups.
+It isn’t the hosted version of Kazam. For Kazam’s own page, annotation, and
+MCP workflows, use the CLI and the [MCP server setup above](#mcp-server).
 
 **Full command list:** [CLI reference](docs/cli-reference.md), or run `kazam --help`.
 
