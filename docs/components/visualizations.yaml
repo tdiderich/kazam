@@ -47,18 +47,23 @@ components:
           | How a quantity flows between stages | `sankey` | Yes | Yes | Yes |
           | Which sets overlap | `venn` | Yes | Yes | Yes |
           | Who reports to whom | `org_chart` | Yes | Yes | Yes |
-          | A hierarchy or knowledge map | `tree`, `role_map` | Yes | Not supported | Not supported |
+          | A nested hierarchy with status and ownership | `tree` | Yes | Yes | Yes |
+          | A role-based knowledge map | `role_map` | Yes | Not supported | Not supported |
           | How systems connect | `architecture` | Yes | Yes | Yes |
           | Inputs, stages and outputs | `pipeline` | Yes | Yes | Yes |
           | Nodes, edges and dependencies | `graph` | Yes | Yes | Yes |
-          | Milestones or a customer journey | `timeline`, `event_timeline`, `journey_track` | Yes | Not supported | Not supported |
-          | A procedure or progression | `steps`, `sequence` | Yes | Not supported | Not supported |
+          | Ordered milestones and their status | `timeline` | Yes | Yes | Yes |
+          | An activity feed or customer journey | `event_timeline`, `journey_track` | Yes | Not supported | Not supported |
+          | A walkthrough that highlights page elements | `sequence` | Yes | Yes | Yes |
+          | A standalone step list | `steps` | Yes | Not supported | Not supported |
           | A status, scorecard or prioritized view | `stat_grid`, `tier_summary`, `health_breakdown`, `next_steps`, `priority_queue` | Yes | Not supported | Not supported |
 
           “Page” means embedded output via `kazam build`. Some page components render
           their own inline SVG, but that does not make them available as standalone SVG
           files from `kazam viz`. Terminal output is a scrollback-friendly text view,
-          not the same layout and interactions as a page.
+          not the same layout and interactions as a page. Tree, timeline, and
+          sequence exports are static snapshots: they show the authored hierarchy,
+          statuses, or highlight IDs but do not run filters or highlight controls.
 
   - type: section
     heading: Verify the same file in all three outputs

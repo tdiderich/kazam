@@ -1,4 +1,5 @@
 mod diagrams;
+mod ordered;
 
 use anyhow::{bail, Context, Result};
 use serde_yaml::Value;
@@ -51,6 +52,13 @@ pub fn run(
     let selected = select(&input, index, component_index)?;
     let component: Component = serde_yaml::from_value(selected.clone())
         .context("invalid Kazam visualization component")?;
+    if selected
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(ordered::supports)
+    {
+        return write_output(&ordered::render(&component, format, width, ascii)?);
+    }
     if !matches!(component, Component::Chart { .. }) {
         return write_output(&diagrams::render(&component, format, width, ascii)?);
     }
@@ -157,7 +165,7 @@ fn select(
 }
 
 fn supported(typ: &str, charts_only: bool) -> bool {
-    typ == "chart" || (!charts_only && diagrams::supports(typ))
+    typ == "chart" || (!charts_only && (diagrams::supports(typ) || ordered::supports(typ)))
 }
 
 /// Visit recognized Kazam containers, not arbitrary mappings.
