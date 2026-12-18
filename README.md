@@ -175,6 +175,11 @@ kazam agl skill my-task.agl --target claude --out .claude/skills/
 kazam agl export my-task.agl
 ```
 
+To show an agent what its output should look like, reference a template in
+an `evaluate(...)` state. The [weekly report example](examples/agl/weekly-report.agl)
+embeds a terminal chart the agent can reproduce without running Kazam.
+Use `kazam viz` for rendering only if the CLI is available.
+
 Specs and shared fragments live under `~/.kazam/agl/{specs,shared}/` by convention - see `CONTRIBUTING.md` for the grammar (`import`, `requires:`) and the hub layout.
 
 ## Build a knowledge site

@@ -143,13 +143,22 @@ Grammar beyond what's in `PRODUCT.md`/`README.md`:
   <path> [--name NAME]` backfills an existing cache file's lines with a
   type-appropriate default for any field the schema has since gained.
 
-Templates aren't grammar at all, just files: `~/.kazam/agl/templates/NAME.md`,
+Templates don't need new grammar: `~/.kazam/agl/templates/NAME.md`,
 `<!--spec-->` marks the boilerplate shape, `<!--samples-->` marks known good
 examples, no marker means the whole file is the shape. A state's own
 `evaluate(...)` text names one directly, like `evaluate(draft vs
 activity-summary)`. `kazam agl skill`/`load` check every distinct word
 across a spec's `evaluate(...)` expressions against real files in that
 directory and embed each match into a `## Templates` section.
+
+The bundled `kazam_terminal_bar` template works without installing a template
+file. Name it in an `evaluate(...)` state, as in
+[`weekly-report.agl`](examples/agl/weekly-report.agl). The compiled skill has
+a copyable 40-column text example with illustrative numbers; running
+`kazam viz` at execution time is optional, not a `requires:` dependency.
+A matching local template overrides the bundled version. To provide a
+different chart or diagram format, use your own named Markdown template
+with a fenced example after `<!--samples-->`.
 
 - `fan(SpecName, iterable)`, one primitive for composition and bounded
   looping. `iterable` is a bare ident (an existing collection variable) or

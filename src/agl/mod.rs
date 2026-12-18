@@ -325,7 +325,7 @@ fn run_flow(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Every `~/.kazam/agl/templates/<name>.md` a state's `evaluate(...)` text
+/// Every local or bundled template a state's `evaluate(...)` text
 /// actually names, as `(name, file content)`. `skill::referenced_template_names`
 /// returns every distinct word across all `evaluate(...)` expressions - a
 /// superset, most of which aren't template names at all - so this is the
@@ -344,6 +344,7 @@ fn resolve_referenced_templates(spec: &ast::AglSpec) -> Result<Vec<(String, Stri
         } else {
             vec![word.clone(), hyphenated]
         };
+        let mut matched = false;
         for name in candidates {
             let candidate = templates_dir.join(format!("{name}.md"));
             if candidate.is_file() {
@@ -352,7 +353,17 @@ fn resolve_referenced_templates(spec: &ast::AglSpec) -> Result<Vec<(String, Stri
                 if !found.iter().any(|(n, _): &(String, String)| n == &name) {
                     found.push((name, content));
                 }
+                matched = true;
                 break;
+            }
+        }
+        if !matched && matches!(word.as_str(), "kazam_terminal_bar" | "kazam-terminal-bar") {
+            let name = "kazam-terminal-bar";
+            if !found.iter().any(|(n, _)| n == name) {
+                found.push((
+                    name.to_string(),
+                    include_str!("templates/kazam-terminal-bar.md").to_string(),
+                ));
             }
         }
     }
