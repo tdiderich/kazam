@@ -2019,17 +2019,21 @@ components:
         );
     }
 
+    // These two tests mutate the same process-wide variable.
+    static CURATA_URL_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn resolve_install_input_bare_slug_needs_configured_instance() {
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::remove_var(CURATA_URL_ENV);
 
-        let err = resolve_install_input("python-security").unwrap_err();
+        let result = resolve_install_input("python-security");
 
         if let Some(v) = prev {
             std::env::set_var(CURATA_URL_ENV, v);
         }
-        let rendered = format!("{:#}", err);
+        let rendered = format!("{:#}", result.unwrap_err());
         assert!(
             rendered.contains("KAZAM_CURATA_URL"),
             "expected the error to name the env var to set: {}",
@@ -2039,6 +2043,7 @@ components:
 
     #[test]
     fn resolve_install_input_bare_slug_resolves_against_configured_instance() {
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://curata.example.com/");
 
