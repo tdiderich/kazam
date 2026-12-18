@@ -1,6 +1,6 @@
 mod diagrams;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use serde_yaml::Value;
 use std::{
     collections::HashSet,

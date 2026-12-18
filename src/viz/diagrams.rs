@@ -6,7 +6,7 @@ use std::{
     fmt::Write as _,
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
@@ -14,7 +14,7 @@ use crate::{
     types::{Component, OrgPerson, PipelineItem, VennSet, VennView},
 };
 
-use super::{Format, clean};
+use super::{clean, Format};
 
 const LIMIT: usize = 240;
 
