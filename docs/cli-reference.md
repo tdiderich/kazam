@@ -553,6 +553,19 @@ Pretty-print a file (.md, .yaml, .json) in the terminal
 
 - `path` - Path to the file to show
 
+#### `kazam viz`
+
+Render a Kazam chart component as terminal text or standalone SVG
+
+- `path` - Component or page YAML file; use - to read standard input
+
+| Flag | Default | Description |
+|---|---|---|
+| `--format` | `terminal` | Output format: terminal or svg |
+| `--chart` |  | Select a chart by its 1-based position within the page |
+| `--width` | `72` | Terminal output width in columns (32–160) |
+| `--ascii` |  | Use ASCII graphics instead of Unicode in terminal output |
+
 #### `kazam workspace`
 
 Initialize the full agent workspace (track + ctx + hooks) in one shot

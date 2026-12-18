@@ -38,6 +38,7 @@ mod theme;
 mod track;
 mod types;
 mod validate;
+mod viz;
 mod voice;
 mod wish;
 mod workspace;
@@ -253,6 +254,23 @@ enum Command {
     Show {
         /// Path to the file to show
         path: PathBuf,
+    },
+    /// Render a Kazam chart component as terminal text or standalone SVG
+    Viz {
+        /// Component or page YAML file; use - to read standard input
+        path: PathBuf,
+        /// Output format: terminal or svg
+        #[arg(long, value_enum, default_value_t = viz::Format::Terminal)]
+        format: viz::Format,
+        /// Select a chart by its 1-based position within the page
+        #[arg(long)]
+        chart: Option<usize>,
+        /// Terminal output width in columns (32–160)
+        #[arg(long, value_parser = clap::value_parser!(u16).range(32..=160), default_value_t = 72)]
+        width: u16,
+        /// Use ASCII graphics instead of Unicode in terminal output
+        #[arg(long)]
+        ascii: bool,
     },
     /// Initialize the full agent workspace (track + ctx + hooks) in one shot.
     Workspace {
@@ -650,6 +668,13 @@ fn main() -> Result<()> {
         },
         Command::Open { path, port } => open::run(&path, port),
         Command::Show { path } => show::run(&path),
+        Command::Viz {
+            path,
+            format,
+            chart,
+            width,
+            ascii,
+        } => viz::run(&path, format, chart, width.into(), ascii),
         Command::Workspace { command, dir } => workspace::run_command(command, &dir),
         Command::Validate { dir, file, pretty } => {
             let errors = if let Some(file_path) = file {

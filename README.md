@@ -109,6 +109,33 @@ Hit Save or Cmd+S to write the file. Nothing autosaves, because writing on every
 
 Unsaved edits are never discarded. If the file changes on disk while your buffer is dirty, the page shows a conflict bar with **Keep mine** and **Load from disk** instead of reloading over your work, and Save is refused until you pick one.
 
+### Show a chart in the terminal or export an SVG
+
+Save this as `chart.yaml`:
+
+```yaml
+type: chart
+kind: bar
+title: Release readiness
+orientation: horizontal
+data:
+  - { label: Ready, value: 7 }
+  - { label: In review, value: 3 }
+  - { label: Blocked, value: 1 }
+```
+
+```bash
+kazam viz chart.yaml                         # visual chart in terminal scrollback
+kazam viz chart.yaml --format svg > chart.svg # self-contained vector image
+kazam viz report.yaml --chart 2              # second chart in a page
+cat chart.yaml | kazam viz -                 # read the same YAML from stdin
+kazam viz chart.yaml --ascii                  # for terminals without Unicode graphics
+```
+
+Use the same `type: chart` YAML in a Kazam page or on its own. Bar,
+`timeseries`, and pie are supported; if a page has multiple charts, select one
+by its 1-based position.
+
 ## Agent Graph Language (`.agl`)
 
 `.agl` turns a task into a static directed graph with mandatory approval gates, so an agent runs inside deterministic execution boundaries instead of free-form natural-language instructions.

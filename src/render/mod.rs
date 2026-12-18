@@ -1,4 +1,4 @@
-mod charts;
+pub(crate) mod charts;
 mod components;
 mod scripts;
 mod shells;
