@@ -101,7 +101,9 @@ pub fn write_or_check(write: bool, check: bool) -> Result<()> {
         .with_context(|| format!("failed to read {reference_path}"))?;
 
     let start = reference.find(START_MARKER).with_context(|| {
-        format!("{reference_path} is missing {START_MARKER} - add it where the reference should live")
+        format!(
+            "{reference_path} is missing {START_MARKER} - add it where the reference should live"
+        )
     })?;
     let end = reference.find(END_MARKER).with_context(|| {
         format!("{reference_path} is missing {END_MARKER} - add it where the reference should live")
