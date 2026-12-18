@@ -135,7 +135,7 @@ kazam viz chart.yaml --ascii                  # for terminals without Unicode gr
 
 Use the same `type: chart` YAML in a Kazam page or on its own. Bar,
 `timeseries`, and pie are supported; if a page has multiple charts, select one
-by its 1-based position.
+by its 1-based position. See the [visualization catalog](https://tdiderich.github.io/kazam/components/visualizations.html) to choose by task and check which components support each output.
 
 ## Agent Graph Language (`.agl`)
 

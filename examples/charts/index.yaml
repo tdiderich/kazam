@@ -1,0 +1,10 @@
+title: Compare categories
+components:
+  - type: chart
+    kind: bar
+    title: Requests by region
+    orientation: horizontal
+    data:
+      - { label: Midwest, value: 42 }
+      - { label: Northeast, value: 29 }
+      - { label: Southwest, value: 18 }

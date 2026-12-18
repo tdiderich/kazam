@@ -1,0 +1,18 @@
+title: See a trend
+components:
+  - type: chart
+    kind: timeseries
+    title: Weekly builds
+    x_label: Week
+    y_label: Builds
+    series:
+      - label: Main
+        points:
+          - { label: Week 1, value: 12 }
+          - { label: Week 2, value: 17 }
+          - { label: Week 3, value: 21 }
+      - label: Preview
+        points:
+          - { label: Week 1, value: 8 }
+          - { label: Week 2, value: 10 }
+          - { label: Week 3, value: 14 }
