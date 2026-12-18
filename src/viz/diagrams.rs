@@ -626,6 +626,7 @@ fn standalone_colors(s: &str) -> String {
     for (from, to) in [
         ("var(--text-rgb)", "17,24,39"),
         ("var(--bg)", "#ffffff"),
+        ("var(--bg,#121113)", "#ffffff"),
         ("var(--text)", "#111827"),
         ("var(--text-muted)", "#475569"),
         ("var(--teal)", "#0f766e"),
