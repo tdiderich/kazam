@@ -175,6 +175,9 @@ kazam agl skill my-task.agl --target claude --out .claude/skills/
 kazam agl export my-task.agl
 ```
 
+For a copyable spec, target-specific output shapes, and built-in options, see the
+[Kazam AGL authoring skill](.claude/skills/kazam-agl/SKILL.md).
+
 To show an agent what its output should look like, reference a template in
 an `evaluate(...)` state. The [weekly report example](examples/agl/weekly-report.agl)
 embeds a terminal chart the agent can reproduce without running Kazam.
