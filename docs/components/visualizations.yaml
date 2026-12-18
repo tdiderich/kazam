@@ -1,0 +1,90 @@
+title: Visualization catalog
+shell: standard
+
+components:
+  - type: breadcrumb
+    items:
+      - label: Home
+        href: ../index.html
+      - label: Components
+        href: index.html
+      - label: Visualization catalog
+
+  - type: header
+    title: Visualization catalog
+    eyebrow: "Choose by job"
+    subtitle: "Pick what you want to show, then check where the same YAML can render."
+
+  - type: section
+    heading: Data charts
+    components:
+      - type: markdown
+        body: |
+          | I want to show… | YAML component | Page | Terminal | SVG file |
+          |---|---|---|---|---|
+          | How categories compare or rank | `type: chart`, `kind: bar` | Yes | Yes | Yes |
+          | How a metric changes over time | `type: chart`, `kind: timeseries` | Yes | Yes | Yes |
+          | Positive parts of one whole | `type: chart`, `kind: pie` | Yes | Yes | Yes |
+          | A profile across several dimensions | `type: radar` | Yes | Not supported | Not supported |
+          | Where things fall on two labeled axes | `type: quadrant` | Yes | Not supported | Not supported |
+          | Progress toward a maximum | `type: gauge`, `type: progress_bar` | Yes | Not supported | Not supported |
+          | A raw XY relationship or a sample distribution | Dedicated scatter or histogram | Not supported | Not supported | Not supported |
+
+          For the three shared chart types, use `data:` for one set of points or `series:`
+          for stacked bars or multiple trends. Pie charts use a single set of nonnegative
+          slices. Use unique point labels within each series. Use horizontal bars for
+          long category labels. For predictable output everywhere, start with positive,
+          finite values and the same ordered time labels in every line; test zero,
+          signed, or missing time-series values explicitly in each output you will ship.
+
+  - type: section
+    heading: Diagrams and visual page components
+    components:
+      - type: markdown
+        body: |
+          | I want to show… | YAML component | Page | Terminal | SVG file |
+          |---|---|---|---|---|
+          | How a quantity flows between stages | `sankey` | Yes | Not supported | Not supported |
+          | Which sets overlap | `venn` | Yes | Not supported | Not supported |
+          | Who reports to whom | `org_chart` | Yes | Not supported | Not supported |
+          | A hierarchy or knowledge map | `tree`, `role_map` | Yes | Not supported | Not supported |
+          | How systems connect | `architecture` | Yes | Not supported | Not supported |
+          | Inputs, stages and outputs | `pipeline` | Yes | Not supported | Not supported |
+          | Nodes, edges and dependencies | `graph` | Yes | Not supported | Not supported |
+          | Milestones or a customer journey | `timeline`, `event_timeline`, `journey_track` | Yes | Not supported | Not supported |
+          | A procedure or progression | `steps`, `sequence` | Yes | Not supported | Not supported |
+          | A status, scorecard or prioritized view | `stat_grid`, `tier_summary`, `health_breakdown`, `next_steps`, `priority_queue` | Yes | Not supported | Not supported |
+
+          “Page” means embedded output via `kazam build`. Some page components render
+          their own inline SVG, but that does not make them available as standalone SVG
+          files from `kazam viz`. Terminal output is a scrollback-friendly text view,
+          not the same layout and interactions as a page.
+
+  - type: section
+    heading: Verify the same file in all three outputs
+    components:
+      - type: markdown
+        body: |
+          Run from the repository root. The three sample pages use the same chart
+          data in every command; there is nothing to convert or copy between formats.
+
+          ```sh
+          kazam validate examples/charts
+          kazam build examples/charts --out /tmp/kazam-chart-pages
+          kazam viz examples/charts/index.yaml --width 60
+          kazam viz examples/charts/trend.yaml --ascii
+          kazam viz examples/charts/share.yaml --format svg > /tmp/kazam-chart.svg
+          ```
+
+          Repeat the terminal and SVG commands for each file as needed; the page
+          build already renders all three. A chart fragment also works on its own
+          or from stdin (`kazam viz -`). For a page with more than one supported
+          chart, use `--chart N` (one-based in document order). Keep each chart at
+          or under 240 data points for `viz`. If the component is not supported,
+          use the page output or describe the limitation rather than inventing a
+          chart kind or silently switching renderers.
+
+      - type: button_group
+        buttons:
+          - label: Chart YAML reference
+            href: charts.html
