@@ -28,8 +28,4 @@ The next session sees what changed and what to do next.
 
 Start with the [workflow guide](docs/workflows.md) to find examples and setup for each feature. Use the [CLI reference](docs/cli-reference.md) for flags, `kazam agents` for the [YAML authoring guide](AGENTS.md.template), or jump straight to the [AGL skill](.claude/skills/kazam-agl/SKILL.md) or [visualization skill](.claude/skills/kazam-viz/SKILL.md).
 
-## Open-source Curata
-
-[Curata OSS](https://github.com/tdiderich/curata) is an MIT-licensed Next.js dashboard for browsing, annotating, and managing Kazam pages. You can self-host it with Docker Compose.
-
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
