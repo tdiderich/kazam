@@ -8,7 +8,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     render::esc,
-    types::{Component, TimelineStatus, TreeNode},
+    types::{Component, SeqStep, TimelineStatus, TreeNode},
 };
 
 use super::{clean, Format};
@@ -55,6 +55,9 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
         }
         Component::Sequence { target, steps, .. } => {
             check_count(steps.len())?;
+            if matches!(format, Format::Terminal) {
+                return terminal_sequence(target, steps, width);
+            }
             for (index, step) in steps.iter().enumerate() {
                 let mut text = format!("Step {}", index + 1);
                 if !step.highlight.is_empty() {
@@ -160,6 +163,47 @@ fn check_lines(n: usize) -> Result<()> {
         bail!("visualization text exceeds {MAX_LINES} rendered lines");
     }
     Ok(())
+}
+
+fn terminal_sequence(target: &str, steps: &[SeqStep], width: usize) -> Result<String> {
+    let mut out = String::new();
+    let mut line_count = 0;
+    let mut row = |indent: &str, text: &str| -> Result<()> {
+        let lines = wrap(&clean(text), width - indent.len());
+        line_count += lines.len();
+        check_lines(line_count)?;
+        for line in lines {
+            let _ = writeln!(out, "{indent}{line}");
+        }
+        Ok(())
+    };
+
+    row("", "Sequence")?;
+    if steps.is_empty() {
+        row("", "No data")?;
+    } else {
+        row("", "")?;
+        for (index, step) in steps.iter().enumerate() {
+            row("", &format!("Step {}", index + 1))?;
+            if let Some(note) = step.note.as_deref().filter(|note| !note.trim().is_empty()) {
+                row("  ", note)?;
+            }
+        }
+    }
+    row("", "")?;
+    row("", &format!("Target: {target}"))?;
+    if steps.iter().any(|step| !step.highlight.is_empty()) {
+        row("", "Highlights:")?;
+        for (index, step) in steps.iter().enumerate() {
+            if !step.highlight.is_empty() {
+                row(
+                    "  ",
+                    &format!("{}: {}", index + 1, step.highlight.join(", ")),
+                )?;
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn terminal(title: &str, rows: &[Row], width: usize, ascii: bool) -> Result<String> {
