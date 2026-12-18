@@ -1,0 +1,10 @@
+title: See the breakdown
+shell: standard
+components:
+  - type: chart
+    kind: pie
+    title: Review outcomes
+    data:
+      - { label: Approved, value: 27, color: green }
+      - { label: Revise, value: 9, color: yellow }
+      - { label: Declined, value: 4, color: red }

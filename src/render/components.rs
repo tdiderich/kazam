@@ -2707,7 +2707,7 @@ fn venn_split_label(label: &str) -> (String, String) {
     (t.to_string(), String::new())
 }
 
-fn venn(
+pub(crate) fn venn(
     sets: &[VennSet],
     overlaps: &[VennOverlap],
     title: Option<&str>,
@@ -3671,7 +3671,7 @@ fn rule_list(items: &[RuleItem]) -> Rendered {
 
 // ── Gauge ────────────────────────────────────────
 
-fn gauge(items: &[GaugeItem], title: Option<&str>, columns: u32, max: f64) -> Rendered {
+pub(crate) fn gauge(items: &[GaugeItem], title: Option<&str>, columns: u32, max: f64) -> Rendered {
     let max_val = if max <= 0.0 { 100.0 } else { max };
     let mut h = format!(
         r#"<div class="c-gauge-grid" style="--gauge-cols: {}">"#,

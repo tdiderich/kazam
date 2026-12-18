@@ -145,7 +145,7 @@ data:
 
 #[test]
 fn invalid_input_is_reported_only_on_stderr() {
-    assert!(failed(viz("type: graph\n", &[])).contains("unsupported component"));
+    assert!(failed(viz("type: markdown\n", &[])).contains("unsupported component"));
     assert!(failed(viz(
         "type: chart\nkind: pie\ndata: [{label: x, value: -1}]\n",
         &[]
@@ -292,7 +292,7 @@ fn bare_statistical_configs_validate_before_emitting_either_format() {
     assert!(svg.contains("&lt;em&gt;safe&lt;/em&gt;"));
     assert!(svg.contains("(-2, 1.5)"));
     assert!(stdout(viz(scatter, &["--ascii"])).contains('*'));
-    assert!(failed(viz(scatter, &["--chart", "2"])).contains("only chart 1"));
+    assert!(failed(viz(scatter, &["--chart", "2"])).contains("only component 1"));
 
     let equal = "type: chart\nkind: histogram\nobservations: [0, 2, 4]\nbin_edges: [0, 2, 4]\n";
     assert!(stdout(viz(equal, &[])).contains("[2, 4]: 2"));

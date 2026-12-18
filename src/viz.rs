@@ -1,3 +1,5 @@
+mod diagrams;
+
 use anyhow::{bail, Context, Result};
 use serde_yaml::Value;
 use std::{
@@ -28,6 +30,7 @@ pub fn run(
     path: &Path,
     format: Format,
     index: Option<usize>,
+    component_index: Option<usize>,
     width: usize,
     ascii: bool,
 ) -> Result<()> {
@@ -40,13 +43,18 @@ pub fn run(
     reader
         .take(MAX_INPUT_BYTES + 1)
         .read_to_string(&mut yaml)
-        .context("could not read chart YAML as UTF-8")?;
+        .context("could not read visualization YAML as UTF-8")?;
     if yaml.len() as u64 > MAX_INPUT_BYTES {
-        bail!("chart YAML is larger than 2 MiB");
+        bail!("visualization YAML is larger than 2 MiB");
     }
 
-    let input: Value = serde_yaml::from_str(&yaml).context("could not parse chart YAML")?;
-    let selected = select(&input, index)?;
+    let input: Value = serde_yaml::from_str(&yaml).context("could not parse visualization YAML")?;
+    let selected = select(&input, index, component_index)?;
+    let component: Component = serde_yaml::from_value(selected.clone())
+        .context("invalid Kazam visualization component")?;
+    if !matches!(component, Component::Chart { .. }) {
+        return write_output(&diagrams::render(&component, format, width, ascii)?);
+    }
     let Component::Chart {
         kind,
         title,
@@ -61,7 +69,7 @@ pub fn run(
         bin_edges,
         palette,
         ..
-    } = serde_yaml::from_value(selected.clone()).context("invalid Kazam chart component")?
+    } = component
     else {
         unreachable!("selection only returns chart components")
     };
@@ -110,46 +118,76 @@ pub fn run(
         Format::Terminal => terminal(spec, width, ascii),
         Format::Svg => charts::with_palette(palette, || charts::standalone_svg(spec)),
     };
+    write_output(&rendered)
+}
+
+fn write_output(rendered: &str) -> Result<()> {
     match io::stdout().lock().write_all(rendered.as_bytes()) {
         Err(e) if e.kind() == ErrorKind::BrokenPipe => Ok(()),
-        other => other.context("could not write chart output"),
+        other => other.context("could not write visualization output"),
     }
 }
 
-fn select(input: &Value, index: Option<usize>) -> Result<&Value> {
+fn select(
+    input: &Value,
+    chart_index: Option<usize>,
+    component_index: Option<usize>,
+) -> Result<&Value> {
     if let Some(typ) = input.get("type").and_then(Value::as_str) {
-        if typ != "chart" {
+        if !supported(typ, chart_index.is_some()) {
             bail!(
-                "unsupported component type {}: viz supports only type: chart",
+                "unsupported component type {} for this viz selection",
                 clean(typ)
             );
         }
-        if index.is_some_and(|n| n != 1) {
-            bail!("a standalone chart component has only chart 1");
+        if chart_index.or(component_index).is_some_and(|n| n != 1) {
+            bail!("a standalone visual component has only component 1");
         }
         return Ok(input);
     }
-    let mut charts = Vec::new();
-    collect(input, &mut charts);
-    match (charts.len(), index) {
-        (0, _) => bail!("no type: chart components found in this Kazam page"),
-        (1, None) => Ok(charts[0]),
-        (n, None) => bail!("found {n} charts; use --chart 1 through --chart {n}"),
-        (n, Some(i)) if !(1..=n).contains(&i) => bail!("chart {i} is out of range (1–{n})"),
-        (_, Some(i)) => Ok(charts[i - 1]),
+    let mut found = Vec::new();
+    collect(input, &mut found, chart_index.is_some());
+    match (found.len(), chart_index.or(component_index)) {
+        (0, _) if chart_index.is_some() => {
+            bail!("no type: chart components found in this Kazam page")
+        }
+        (0, _) => bail!("no supported chart or diagram components found in this Kazam page"),
+        (1, None) => Ok(found[0]),
+        (n, None)
+            if found
+                .iter()
+                .all(|v| v.get("type").and_then(Value::as_str) == Some("chart")) =>
+        {
+            bail!("found {n} charts; use --chart 1 through --chart {n}")
+        }
+        (n, None) => {
+            bail!("found {n} visual components; use --component 1 through --component {n}")
+        }
+        (n, Some(i)) if !(1..=n).contains(&i) && chart_index.is_some() => {
+            bail!("chart {i} is out of range (1–{n})")
+        }
+        (n, Some(i)) if !(1..=n).contains(&i) => bail!("component {i} is out of range (1–{n})"),
+        (_, Some(i)) => Ok(found[i - 1]),
     }
 }
 
-/// Visit recognized Kazam containers, not arbitrary mappings (for example,
-/// a chart data point's label is never parsed as another component).
-fn collect<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
-    if node.get("type").and_then(Value::as_str) == Some("chart") {
+fn supported(typ: &str, charts_only: bool) -> bool {
+    typ == "chart" || (!charts_only && diagrams::supports(typ))
+}
+
+/// Visit recognized Kazam containers, not arbitrary mappings.
+fn collect<'a>(node: &'a Value, found: &mut Vec<&'a Value>, charts_only: bool) {
+    if node
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|typ| supported(typ, charts_only))
+    {
         found.push(node);
         return;
     }
     if let Some(children) = node.as_sequence() {
         for child in children {
-            collect(child, found);
+            collect(child, found, charts_only);
         }
         return;
     }
@@ -163,7 +201,7 @@ fn collect<'a>(node: &'a Value, found: &mut Vec<&'a Value>) {
         "component",
     ] {
         if let Some(children) = node.get(key) {
-            collect(children, found);
+            collect(children, found, charts_only);
         }
     }
 }

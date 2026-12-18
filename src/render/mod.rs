@@ -1,5 +1,5 @@
 pub(crate) mod charts;
-mod components;
+pub(crate) mod components;
 mod scripts;
 mod shells;
 mod slug;

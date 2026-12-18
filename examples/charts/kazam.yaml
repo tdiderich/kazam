@@ -1,0 +1,9 @@
+name: Shared chart examples
+theme: light
+nav:
+  - label: Compare categories
+    href: index.html
+  - label: See a trend
+    href: trend.html
+  - label: See the breakdown
+    href: share.html

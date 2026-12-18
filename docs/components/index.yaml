@@ -41,6 +41,8 @@ components:
         links:
           - label: Open →
             href: charts.html
+          - label: Choose a visualization
+            href: visualizations.html
 
       - title: Interactive
         badge:

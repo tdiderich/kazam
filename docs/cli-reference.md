@@ -555,14 +555,15 @@ Pretty-print a file (.md, .yaml, .json) in the terminal
 
 #### `kazam viz`
 
-Render a Kazam chart component as terminal text or standalone SVG
+Render a Kazam chart or diagram as terminal text or standalone SVG
 
 - `path` - Component or page YAML file; use - to read standard input
 
 | Flag | Default | Description |
 |---|---|---|
 | `--format` | `terminal` | Output format: terminal or svg |
-| `--chart` |  | Select a chart by its 1-based position within the page |
+| `--chart` |  | Select a chart by its 1-based position among charts in the page |
+| `--component` |  | Select a visual component by its 1-based position in the page |
 | `--width` | `72` | Terminal output width in columns (32–160) |
 | `--ascii` |  | Use ASCII graphics instead of Unicode in terminal output |
 
