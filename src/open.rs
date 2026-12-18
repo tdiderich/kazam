@@ -1355,6 +1355,13 @@ fn syntax_highlight(line: &str, lang: &str) -> String {
 /// than importing that module: `.agl` doesn't exist on `main` yet, and
 /// this view is cosmetic only - `kazam agl validate` is the real parser.
 const AGL_KEYWORDS: &[&str] = &[
+    "system",
+    "store",
+    "tool",
+    "writes",
+    "reads",
+    "phase",
+    "status",
     "spec",
     "in",
     "out",

@@ -33,6 +33,19 @@ pub struct AglSpec {
     /// explicit CLI `-o`/`--out` still wins over this - the flag is what the
     /// caller typed just now, this is only the spec's own declared default.
     pub publish: Option<String>,
+    /// `status: live | deprecated`. `kazam agl load` skips a deprecated spec
+    /// and `kazam agl drift` flags a compiled skill that still ships one.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Dotted object names (`hubspot`, `hubspot.company`) declared by
+    /// `system NAME { store a }` blocks in imported fragments. Empty means
+    /// no model is in force and effect names are not checked.
+    #[serde(default)]
+    pub objects: Vec<String>,
+    /// `tool NAME writes obj` lines from imported fragments: what a tool
+    /// touches every time it is called, so most states need no annotation.
+    #[serde(default)]
+    pub tool_effects: Vec<ToolEffect>,
     /// Named local JSONL caches this spec's runtime reads and appends to,
     /// outside the compiled skill entirely so `kazam agl load` regenerating
     /// the skill never touches cached data. Zero or more - a spec can
@@ -45,6 +58,12 @@ pub struct AglSpec {
     pub invariants: Vec<InvariantRule>,
     pub flow: Vec<StateNode>,
     pub branches: HashMap<String, BranchBlock>,
+}
+
+impl AglSpec {
+    pub fn is_deprecated(&self) -> bool {
+        self.status.as_deref() == Some("deprecated")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -95,10 +114,40 @@ pub enum InvariantRule {
     },
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum EffectKind {
+    Write,
+    Read,
+}
+
+/// One `writes(obj)` / `reads(obj)` on a state.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Effect {
+    pub kind: EffectKind,
+    pub object: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolEffect {
+    pub tool: String,
+    pub kind: EffectKind,
+    pub object: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct StateNode {
     pub name: String,
     pub action: StateAction,
+    /// Explicit `writes(...)`/`reads(...)` between the action and the
+    /// second arrow. Needed only where the tool name can't say what is
+    /// touched (Bash, Write, Agent); other tools get theirs from
+    /// `AglSpec::tool_effects`.
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    /// Enclosing `phase NAME { ... }` block, if any. Purely structural: the
+    /// flow stays flat and `next` still means the following state.
+    #[serde(default)]
+    pub phase: Option<String>,
     pub transition: TransitionTarget,
 }
 

@@ -10,8 +10,10 @@
 //! see exactly what was authored, imports and all.
 
 use super::ast::{
-    AglSpec, ArgRef, DataType, InvariantRule, StateAction, TransitionTarget, TypedParam,
+    AglSpec, ArgRef, DataType, EffectKind, InvariantRule, StateAction, StateNode, TransitionTarget,
+    TypedParam,
 };
+use super::validator::effective_effects;
 
 fn render_arg(arg: &ArgRef) -> String {
     match arg {
@@ -211,6 +213,16 @@ fn render_body(spec: &AglSpec, templates: &[(String, String)]) -> String {
         out.push_str(&templates_section);
         out.push('\n');
     }
+    // Only specs that use the newer syntax get this note, so every other
+    // compiled skill stays byte-identical.
+    if spec
+        .flow
+        .iter()
+        .any(|s| !s.effects.is_empty() || s.phase.is_some())
+    {
+        out.push_str(EFFECTS_NOTE);
+        out.push('\n');
+    }
     out.push_str(RUN_ORDER);
     out.push_str("\n\n## Flow\n\n```\n");
     out.push_str(&render_ascii_flow(spec));
@@ -352,6 +364,34 @@ const RUN_ORDER: &str = "## Before you start
 2. Show the flow diagram below to the user so they can see what you're about to do.
 3. Begin executing the graph. Do not wait for approval to start - only stop where the graph itself defines a `gate(...)`.";
 
+const EFFECTS_NOTE: &str = "## Effects and phases
+
+`writes(x)` or `reads(x)` after a state's action names what that state
+touches. It is a declaration the validator checks against the invariants,
+not an extra step: run the action exactly as written. `phase NAME { ... }`
+groups states for reading and changes nothing about order.
+";
+
+fn render_effects(state: &StateNode) -> String {
+    // Source order, consecutive same-kind effects folded into one clause,
+    // so `reads(a) writes(b)` re-parses to the same list.
+    let mut out = String::new();
+    let mut prev: Option<EffectKind> = None;
+    for effect in &state.effects {
+        if prev == Some(effect.kind) {
+            out.insert_str(out.len() - 1, &format!(", {}", effect.object));
+        } else {
+            let word = match effect.kind {
+                EffectKind::Write => "writes",
+                EffectKind::Read => "reads",
+            };
+            out.push_str(&format!(" {word}({})", effect.object));
+        }
+        prev = Some(effect.kind);
+    }
+    out
+}
+
 /// A linear, top-to-bottom ASCII rendering of the flow: each state in
 /// declaration order, its action, and where it goes next. Branches fan out
 /// as an indented case list directly under the state that owns them. Meant
@@ -364,10 +404,15 @@ pub fn render_ascii_flow(spec: &AglSpec) -> String {
         if i > 0 {
             out.push('\n');
         }
+        let prev_phase = i.checked_sub(1).and_then(|p| spec.flow[p].phase.as_deref());
+        if let Some(phase) = state.phase.as_deref().filter(|p| Some(*p) != prev_phase) {
+            out.push_str(&format!("== {phase} ==\n\n"));
+        }
         out.push_str(&format!(
-            "{}  {}\n",
+            "{}  {}{}\n",
             state.name,
-            render_action(&state.action)
+            render_action(&state.action),
+            render_effects(state)
         ));
         match &state.transition {
             TransitionTarget::Branch(name) => match spec.branches.get(name) {
@@ -387,6 +432,137 @@ pub fn render_ascii_flow(spec: &AglSpec) -> String {
             other => out.push_str(&format!("  \u{2514}\u{2500}> {}\n", render_target(other))),
         }
     }
+    out
+}
+
+fn mermaid_text(text: &str) -> String {
+    let short: String = text.chars().take(70).collect();
+    short
+        .replace('"', "'")
+        .replace(['[', ']', '{', '}', '|'], " ")
+}
+
+/// A Mermaid flowchart of one spec: phases as subgraphs, gates as hexagons,
+/// states that write drawn with a heavy border, each TERMINATE as its own
+/// end node.
+pub fn render_mermaid(spec: &AglSpec) -> String {
+    let mut out = String::from("flowchart TD\n");
+    let mut edges = String::new();
+    let mut ends = 0;
+    let mut writers: Vec<String> = Vec::new();
+    let mut gates: Vec<String> = Vec::new();
+    let mut phase: Option<&str> = None;
+    let mut edge = |from: &str, label: Option<&str>, target: &TransitionTarget, idx: usize| {
+        let arrow = match label {
+            Some(l) => format!("-->|\"{}\"|", mermaid_text(l)),
+            None => "-->".to_string(),
+        };
+        match target {
+            TransitionTarget::Next => {
+                if let Some(next) = spec.flow.get(idx + 1) {
+                    edges.push_str(&format!("  s_{from} {arrow} s_{}\n", next.name));
+                }
+            }
+            TransitionTarget::Goto(name) => {
+                edges.push_str(&format!("  s_{from} {arrow} s_{name}\n"))
+            }
+            TransitionTarget::Terminate(msg) => {
+                ends += 1;
+                edges.push_str(&format!(
+                    "  s_{from} {arrow} terminate_{ends}([\"{}\"])\n",
+                    mermaid_text(msg)
+                ));
+            }
+            TransitionTarget::Branch(_) => {}
+        }
+    };
+    for (idx, state) in spec.flow.iter().enumerate() {
+        if state.phase.as_deref() != phase {
+            if phase.is_some() {
+                out.push_str("  end\n");
+            }
+            if let Some(name) = &state.phase {
+                out.push_str(&format!("  subgraph ph_{name}[\"{name}\"]\n"));
+            }
+            phase = state.phase.as_deref();
+        }
+        let writes = effective_effects(spec, state, EffectKind::Write);
+        let mut label = format!(
+            "{}<br/>{}",
+            state.name,
+            mermaid_text(&render_action(&state.action))
+        );
+        if !writes.is_empty() {
+            label.push_str(&format!("<br/>writes {}", writes.join(", ")));
+            writers.push(format!("s_{}", state.name));
+        }
+        if matches!(state.action, StateAction::Gate { .. }) {
+            gates.push(format!("s_{}", state.name));
+            out.push_str(&format!("  s_{}{{{{\"{label}\"}}}}\n", state.name));
+        } else {
+            out.push_str(&format!("  s_{}[\"{label}\"]\n", state.name));
+        }
+        match &state.transition {
+            TransitionTarget::Branch(name) => {
+                for case in spec.branches.get(name).map(|b| &b.cases[..]).unwrap_or(&[]) {
+                    edge(&state.name, Some(&case.condition), &case.target, idx);
+                }
+            }
+            other => edge(&state.name, None, other, idx),
+        }
+    }
+    if phase.is_some() {
+        out.push_str("  end\n");
+    }
+    out.push_str(&edges);
+    if !writers.is_empty() {
+        out.push_str("  classDef write stroke-width:3px\n");
+        out.push_str(&format!("  class {} write\n", writers.join(",")));
+    }
+    if !gates.is_empty() {
+        out.push_str("  classDef gate stroke-dasharray:4\n");
+        out.push_str(&format!("  class {} gate\n", gates.join(",")));
+    }
+    out
+}
+
+/// A Mermaid graph across specs: which spec fans into which, and which
+/// systems each one writes to (the part of an object before the first dot).
+pub fn render_landscape(specs: &[AglSpec]) -> String {
+    let mut out = String::from("flowchart LR\n");
+    let mut systems: Vec<String> = Vec::new();
+    let mut edges: Vec<String> = Vec::new();
+    for spec in specs {
+        let tag = if spec.is_deprecated() {
+            "<br/>deprecated"
+        } else {
+            ""
+        };
+        out.push_str(&format!(
+            "  {}[\"{}{tag}\"]\n",
+            spec.name,
+            resolved_skill_name(spec)
+        ));
+        for fan in referenced_fan_specs(spec) {
+            edges.push(format!("  {} -->|fan| {fan}\n", spec.name));
+        }
+        for state in &spec.flow {
+            for object in effective_effects(spec, state, EffectKind::Write) {
+                let system = object.split('.').next().unwrap_or(&object).to_string();
+                let line = format!("  {} -.->|writes| sys_{system}\n", spec.name);
+                if !edges.contains(&line) {
+                    edges.push(line);
+                }
+                if !systems.contains(&system) {
+                    systems.push(system);
+                }
+            }
+        }
+    }
+    for system in &systems {
+        out.push_str(&format!("  sys_{system}[(\"{system}\")]\n"));
+    }
+    out.extend(edges);
     out
 }
 
@@ -509,6 +685,10 @@ pub fn render_agl_source(spec: &AglSpec) -> String {
         ));
     }
 
+    if let Some(status) = &spec.status {
+        out.push_str(&format!("  status: {status}\n"));
+    }
+
     for block in &spec.cache {
         out.push_str(&format!(
             "  cache {} {{ {} }}\n",
@@ -526,26 +706,41 @@ pub fn render_agl_source(spec: &AglSpec) -> String {
     }
 
     out.push_str("\n  flow {\n");
+    let mut phase: Option<&str> = None;
     for state in &spec.flow {
+        if state.phase.as_deref() != phase {
+            if phase.is_some() {
+                out.push_str("    }\n\n");
+            }
+            if let Some(name) = &state.phase {
+                out.push_str(&format!("    phase {name} {{\n"));
+            }
+            phase = state.phase.as_deref();
+        }
+        let pad = if phase.is_some() { "  " } else { "" };
         out.push_str(&format!(
-            "    state {} -> {} -> {}\n",
+            "{pad}    state {} -> {}{} -> {}\n",
             state.name,
             render_action(&state.action),
+            render_effects(state),
             render_target(&state.transition)
         ));
         if let TransitionTarget::Branch(name) = &state.transition {
             if let Some(block) = spec.branches.get(name) {
-                out.push_str(&format!("\n    branch {name} {{\n"));
+                out.push_str(&format!("\n{pad}    branch {name} {{\n"));
                 for case in &block.cases {
                     out.push_str(&format!(
-                        "      if {} -> {}\n",
+                        "{pad}      if {} -> {}\n",
                         case.condition,
                         render_target(&case.target)
                     ));
                 }
-                out.push_str("    }\n\n");
+                out.push_str(&format!("{pad}    }}\n\n"));
             }
         }
+    }
+    if phase.is_some() {
+        out.push_str("    }\n");
     }
     out.push_str("  }\n");
     out.push_str("}\n");
@@ -950,5 +1145,69 @@ mod tests {
         assert!(doc.contains("subagent_type: \"meeting-prep\""));
         assert!(!doc.contains("## Flow"));
         assert!(!doc.contains("```agl"));
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+    use crate::agl::parser::parse;
+
+    const PHASED: &str = r#"
+    spec Phased {
+      in: a: str
+      out: b: str
+      status: deprecated
+      flow {
+        phase READ {
+          state LOOK -> call(Bash, "ls") reads(repo.files) writes(repo.branch) reads(repo.branch) -> branch
+          branch LOOK {
+            if found -> ASK
+            if missing -> TERMINATE("nothing")
+          }
+        }
+        phase WRITE {
+          state ASK -> gate(ok) -> next
+          state SAVE -> call(Bash, "git commit") writes(repo.files, repo.branch) -> TERMINATE("done")
+        }
+      }
+    }"#;
+
+    #[test]
+    fn effects_phases_and_status_round_trip() {
+        let first = parse(PHASED).unwrap().spec;
+        assert_eq!(first.status.as_deref(), Some("deprecated"));
+        assert_eq!(first.flow[2].phase.as_deref(), Some("WRITE"));
+        assert_eq!(first.flow[2].effects.len(), 2);
+        let again = parse(&render_agl_source(&first)).unwrap().spec;
+        assert_eq!(first, again);
+    }
+
+    #[test]
+    fn plain_spec_renders_with_no_trace_of_the_new_syntax() {
+        let src = r#"spec P { in: a: str out: b: str flow { state S -> call(Bash, "x") -> TERMINATE("d") } }"#;
+        let spec = parse(src).unwrap().spec;
+        let doc = render(&spec, Target::Claude, &[]);
+        for word in [
+            "phase",
+            "writes(",
+            "reads(",
+            "status:",
+            "Effects and phases",
+        ] {
+            assert!(!doc.contains(word), "unexpected {word}");
+        }
+    }
+
+    #[test]
+    fn mermaid_has_subgraphs_gate_shape_and_write_class() {
+        let spec = parse(PHASED).unwrap().spec;
+        let m = render_mermaid(&spec);
+        assert!(m.starts_with("flowchart TD\n"));
+        assert!(m.contains("subgraph ph_READ[\"READ\"]") && m.contains("subgraph ph_WRITE"));
+        assert!(m.contains("s_ASK{{"));
+        assert!(m.contains("s_LOOK -->|\"found\"| s_ASK"));
+        assert!(m.contains("class s_LOOK,s_SAVE write"));
+        assert!(m.contains("terminate_1([\"nothing\"])"));
     }
 }

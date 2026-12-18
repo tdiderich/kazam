@@ -143,6 +143,39 @@ Grammar beyond what's in `PRODUCT.md`/`README.md`:
   <path> [--name NAME]` backfills an existing cache file's lines with a
   type-appropriate default for any field the schema has since gained.
 
+- `system NAME { store a  store b }` and `tool NAME writes OBJ` / `tool
+  NAME reads OBJ`, zero or more, in a fragment only (alongside `cache`,
+  before `invariant`). Together they are the model: `system` declares the
+  objects `NAME`, `NAME.a`, `NAME.b`; a `tool` line says what a tool touches
+  on every call. Keep them in one shared fragment so every spec names the
+  same thing the same way.
+- `writes(obj, ...)` / `reads(obj, ...)` on a state, between the action and
+  the second arrow: `state SAVE -> call(Bash, "git commit")
+  writes(repo.files) -> next`. Needed only where the tool name can't say
+  what is touched (Bash, Write, Agent). An invariant target covers an
+  object by dotted prefix: `deny: write(hubspot)` covers
+  `writes(hubspot.company)`, and the reverse holds too: a state that
+  `writes(hubspot)` may touch the company, so `deny: write(hubspot.company)`
+  applies to it. A state's own effects add to its tool's default, never
+  replace it. Only write verbs (`write`, `create`, `update`, `delete`, ...)
+  and read verbs (`read`, `get`, `list`, ...) match effects; a narrower verb
+  such as `merge`, `push` or `send` stays a rule for the agent. With effects in play `deny: X(target)` with no
+  clause becomes a hard error on any state that declares the effect, and a
+  name no `system` block declares is an `undeclared-object` warning.
+  `kazam agl validate --coverage` lists, per invariant, the states it
+  applies to, and every call with no declared effect.
+- `phase NAME { state ... }`, zero or more, inside `flow`. Groups states
+  for reading and for Mermaid subgraphs. The flow stays flat: `next` still
+  means the following state, across a phase boundary too. No nesting.
+- `status: live | deprecated`, optional, after `publish:`. `kazam agl load`
+  skips a deprecated spec.
+
+`kazam agl flow --format mermaid` draws one spec; `kazam agl flow
+--landscape [dir]` draws every spec in a folder with its fan edges and the
+systems it writes to. `kazam agl drift <skills-dir>` compares compiled
+`<name>/SKILL.md` files against `~/.kazam/agl/specs`: `no-spec`,
+`deprecated`, `stale`, `broken` or `ok`, exit 1 on any drift.
+
 Templates don't need new grammar: `~/.kazam/agl/templates/NAME.md`,
 `<!--spec-->` marks the boilerplate shape, `<!--samples-->` marks known good
 examples, no marker means the whole file is the shape. A state's own

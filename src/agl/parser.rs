@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::fmt;
 
 use super::ast::{
-    AglSpec, ArgRef, BranchBlock, BranchCase, CacheBlock, DataType, InvariantRule, StateAction,
-    StateNode, TransitionTarget, TypedParam,
+    AglSpec, ArgRef, BranchBlock, BranchCase, CacheBlock, DataType, Effect, EffectKind,
+    InvariantRule, StateAction, StateNode, ToolEffect, TransitionTarget, TypedParam,
 };
 use super::lexer::{self, LexError, Tok, TokKind};
 
@@ -42,13 +42,16 @@ pub struct Parsed {
 }
 
 /// An importable fragment file: zero or more leading `import` lines, then
-/// zero or more named `cache { ... }` blocks, then an optional top-level
-/// `invariant { ... }` block. No `spec` wrapper, no `in`/`out`.
+/// any mix of `cache { ... }`, `system { ... }` and `tool ...` declarations,
+/// then an optional top-level `invariant { ... }` block. No `spec` wrapper,
+/// no `in`/`out`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedFragment {
     pub invariants: Vec<InvariantRule>,
     pub cache: Vec<CacheBlock>,
     pub imports: Vec<String>,
+    pub objects: Vec<String>,
+    pub tool_effects: Vec<ToolEffect>,
 }
 
 struct Cursor<'a> {
@@ -156,14 +159,27 @@ pub fn parse(src: &str) -> Result<Parsed, ParseError> {
     Ok(parsed)
 }
 
-/// Parse an importable fragment file: leading `import` lines, then zero or
-/// more named `cache { ... }` blocks, then an optional `invariant { ... }`
-/// block, in that order, nothing else.
+/// Parse an importable fragment file: leading `import` lines, then any mix
+/// of `cache`, `system` and `tool` declarations, then an optional
+/// `invariant { ... }` block, nothing else.
 pub fn parse_fragment(src: &str) -> Result<ParsedFragment, ParseError> {
     let toks = lex(src)?;
     let mut cur = Cursor::new(&toks, src);
     let imports = parse_import_lines(&mut cur)?;
-    let cache = parse_cache_blocks(&mut cur)?;
+    let mut cache = Vec::new();
+    let mut objects = Vec::new();
+    let mut tool_effects = Vec::new();
+    loop {
+        if cur.at_kw("cache") {
+            cache.extend(parse_cache_blocks(&mut cur)?);
+        } else if cur.at_kw("system") {
+            parse_system_block(&mut cur, &mut objects)?;
+        } else if cur.at_kw("tool") {
+            parse_tool_line(&mut cur, &mut tool_effects)?;
+        } else {
+            break;
+        }
+    }
     let invariants = if matches!(cur.peek(), Some(TokKind::Ident(s)) if s == "invariant") {
         parse_invariant_block(&mut cur)?
     } else {
@@ -176,7 +192,65 @@ pub fn parse_fragment(src: &str) -> Result<ParsedFragment, ParseError> {
         invariants,
         cache,
         imports,
+        objects,
+        tool_effects,
     })
+}
+
+/// `system NAME { store a  store b }`: declares `NAME` and `NAME.a`,
+/// `NAME.b` as objects an effect or invariant target can name.
+fn parse_system_block(cur: &mut Cursor, objects: &mut Vec<String>) -> Result<(), ParseError> {
+    cur.expect_kw("system")?;
+    let system = cur.expect_ident()?;
+    objects.push(system.clone());
+    cur.expect_punct(&TokKind::LBrace, "'{'")?;
+    while !cur.at_punct(&TokKind::RBrace) {
+        cur.expect_kw("store")?;
+        let store = cur.expect_ident()?;
+        objects.push(format!("{system}.{store}"));
+    }
+    cur.expect_punct(&TokKind::RBrace, "'}'")
+}
+
+/// `tool NAME writes a, b` / `tool NAME reads a`.
+fn parse_tool_line(cur: &mut Cursor, out: &mut Vec<ToolEffect>) -> Result<(), ParseError> {
+    cur.expect_kw("tool")?;
+    let tool = cur.expect_ident()?;
+    let kind = match cur.expect_ident()?.as_str() {
+        "writes" => EffectKind::Write,
+        "reads" => EffectKind::Read,
+        other => return Err(cur.err(format!("expected 'writes' or 'reads', found '{other}'"))),
+    };
+    for object in parse_dotted_name_list(cur)? {
+        out.push(ToolEffect {
+            tool: tool.clone(),
+            kind,
+            object,
+        });
+    }
+    Ok(())
+}
+
+/// Zero or more `writes(a, b)` / `reads(c)` between a state's action and
+/// its second arrow.
+fn parse_effects(cur: &mut Cursor) -> Result<Vec<Effect>, ParseError> {
+    let mut effects = Vec::new();
+    loop {
+        let kind = if cur.at_kw("writes") {
+            EffectKind::Write
+        } else if cur.at_kw("reads") {
+            EffectKind::Read
+        } else {
+            break;
+        };
+        cur.advance();
+        cur.expect_punct(&TokKind::LParen, "'('")?;
+        for object in parse_dotted_name_list(cur)? {
+            effects.push(Effect { kind, object });
+        }
+        cur.expect_punct(&TokKind::RParen, "')'")?;
+    }
+    Ok(effects)
 }
 
 fn lex(src: &str) -> Result<Vec<Tok>, ParseError> {
@@ -247,7 +321,27 @@ fn parse_spec(cur: &mut Cursor) -> Result<Parsed, ParseError> {
         None
     };
 
+    let status = if cur.at_kw("status") {
+        cur.expect_kw("status")?;
+        cur.expect_punct(&TokKind::Colon, "':'")?;
+        let value = cur.expect_ident()?;
+        if value != "live" && value != "deprecated" {
+            return Err(cur.err(format!(
+                "status must be 'live' or 'deprecated', found '{value}'"
+            )));
+        }
+        Some(value)
+    } else {
+        None
+    };
+
     let cache = parse_cache_blocks(cur)?;
+
+    if cur.at_kw("system") || cur.at_kw("tool") {
+        return Err(cur.err(
+            "'system' and 'tool' declarations belong in an imported fragment, not in a spec",
+        ));
+    }
 
     let invariants = if matches!(cur.peek(), Some(TokKind::Ident(s)) if s == "invariant") {
         parse_invariant_block(cur)?
@@ -268,6 +362,9 @@ fn parse_spec(cur: &mut Cursor) -> Result<Parsed, ParseError> {
             requires,
             skill,
             publish,
+            status,
+            objects: Vec::new(),
+            tool_effects: Vec::new(),
             cache,
             invariants,
             flow,
@@ -481,9 +578,28 @@ fn parse_flow_block(cur: &mut Cursor) -> Result<FlowParts, ParseError> {
     let mut flow = Vec::new();
     let mut branches = HashMap::new();
     let mut state_lines = HashMap::new();
+    let mut phase: Option<String> = None;
+    let mut phases_seen: Vec<String> = Vec::new();
 
     loop {
         match cur.peek() {
+            Some(TokKind::Ident(s)) if s == "phase" => {
+                if phase.is_some() {
+                    return Err(cur.err("phase blocks cannot nest"));
+                }
+                cur.expect_kw("phase")?;
+                let name = cur.expect_ident()?;
+                if phases_seen.contains(&name) {
+                    return Err(cur.err(format!("phase '{name}' is declared twice")));
+                }
+                phases_seen.push(name.clone());
+                phase = Some(name);
+                cur.expect_punct(&TokKind::LBrace, "'{'")?;
+            }
+            Some(TokKind::RBrace) if phase.is_some() => {
+                cur.advance();
+                phase = None;
+            }
             Some(TokKind::Ident(s)) if s == "state" => {
                 let name_offset_line;
                 let node = {
@@ -493,11 +609,14 @@ fn parse_flow_block(cur: &mut Cursor) -> Result<FlowParts, ParseError> {
                     let name = cur.expect_ident()?;
                     cur.expect_punct(&TokKind::Arrow, "'->'")?;
                     let action = parse_state_action(cur)?;
+                    let effects = parse_effects(cur)?;
                     cur.expect_punct(&TokKind::Arrow, "'->'")?;
                     let transition = parse_transition_target(cur, &name)?;
                     StateNode {
                         name,
                         action,
+                        effects,
+                        phase: phase.clone(),
                         transition,
                     }
                 };
@@ -510,7 +629,9 @@ fn parse_flow_block(cur: &mut Cursor) -> Result<FlowParts, ParseError> {
             }
             Some(TokKind::RBrace) => break,
             Some(other) => {
-                return Err(cur.err(format!("expected 'state' or 'branch', found {other:?}")))
+                return Err(cur.err(format!(
+                    "expected 'state', 'branch' or 'phase', found {other:?}"
+                )))
             }
             None => return Err(cur.err("unterminated flow block, expected '}'")),
         }
@@ -1030,5 +1151,55 @@ mod tests {
         let fragment = parse_fragment(src).expect("cache + invariant fragment should parse");
         assert_eq!(fragment.cache.len(), 1);
         assert_eq!(fragment.invariants.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod model_tests {
+    use super::*;
+
+    fn flow_err(flow: &str) -> String {
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ {flow} }} }}");
+        parse(&src).unwrap_err().message
+    }
+
+    const S: &str = r#"state S -> call(Bash, "x") -> TERMINATE("d")"#;
+
+    #[test]
+    fn phase_errors_are_specific() {
+        assert!(flow_err(&format!("phase A {{ phase B {{ {S} }} }}")).contains("cannot nest"));
+        assert!(flow_err(&format!("phase A {{ {S} }} phase A {{ }}")).contains("declared twice"));
+        // An unclosed phase eats the flow's brace, so the spec's own is missing.
+        let src = format!("spec T {{ in: a: str out: b: str flow {{ phase A {{ {S} }} }}");
+        assert!(parse(&src).is_err());
+    }
+
+    #[test]
+    fn a_state_after_a_closed_phase_is_outside_it() {
+        let src = format!(
+            "spec T {{ in: a: str out: b: str flow {{ phase A {{ state P -> gate(g) -> next }} {S} }} }}"
+        );
+        let flow = parse(&src).unwrap().spec.flow;
+        assert_eq!(flow[0].phase.as_deref(), Some("A"));
+        assert_eq!(flow[1].phase, None);
+    }
+
+    #[test]
+    fn header_and_fragment_errors() {
+        let bad_status = "spec T { in: a: str out: b: str status: old flow { } }";
+        assert!(parse(bad_status)
+            .unwrap_err()
+            .message
+            .contains("status must be"));
+        let model_in_spec = "spec T { in: a: str out: b: str system x { } flow { } }";
+        assert!(parse(model_in_spec)
+            .unwrap_err()
+            .message
+            .contains("imported fragment"));
+        assert!(parse_fragment("tool X touches y").is_err());
+        assert!(parse_fragment("system x { table y }").is_err());
+        let ok = parse_fragment("system x { store y } tool T reads x.y, x").unwrap();
+        assert_eq!(ok.objects, vec!["x", "x.y"]);
+        assert_eq!(ok.tool_effects.len(), 2);
     }
 }
