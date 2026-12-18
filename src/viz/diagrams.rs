@@ -1,6 +1,7 @@
 //! CLI adapters for existing visual components. Page rendering stays the source
 //! of truth for SVG diagrams; terminal diagrams favor readable relationships.
 
+mod appearance;
 mod measurements;
 
 use std::{
@@ -592,7 +593,15 @@ fn svg(c: &Component, name: &str) -> Result<String> {
         } => charts::with_palette(*palette, || {
             charts::render_sankey(title, *height, flows, colors)
         }),
-        Component::Venn { sets, overlaps, .. } => {
+        Component::Venn {
+            sets,
+            overlaps,
+            default_view,
+            ..
+        } => {
+            if sets.len() >= 2 && *default_view == VennView::Table {
+                return Ok(appearance::venn_matrix(name, sets, overlaps));
+            }
             if sets.is_empty() {
                 return Ok(wrap_svg(
                     name,
@@ -603,7 +612,7 @@ fn svg(c: &Component, name: &str) -> Result<String> {
             }
             components::venn(sets, overlaps, Some(name), VennView::Venn)
         }
-        Component::OrgChart { people, .. } => return Ok(org_svg(name, people)),
+        Component::OrgChart { people, .. } => return Ok(appearance::org_svg(name, people)),
         Component::Architecture {
             title,
             height,
@@ -709,7 +718,20 @@ fn svg(c: &Component, name: &str) -> Result<String> {
     let nested = format!(
         r#"<svg x="0" y="44" width="{width}" height="{height}" viewBox="{vb}">{description}{inner}</svg>"#
     );
-    Ok(wrap_svg(name, *width, height + 44.0, &nested))
+    let (legend, legend_h) = if let Component::Radar {
+        curves, palette, ..
+    } = c
+    {
+        appearance::radar_legend(curves, *palette, *width, height + 44.0)
+    } else {
+        (String::new(), 0.0)
+    };
+    Ok(wrap_svg(
+        name,
+        *width,
+        height + 44.0 + legend_h,
+        &(nested + &legend),
+    ))
 }
 
 /// Resolve theme tokens as literal colors for older SVG readers and PDF
@@ -761,19 +783,45 @@ fn wrap_svg(name: &str, width: f64, height: f64, body: &str) -> String {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}" role="img" aria-labelledby="diagram-title">
 <title id="diagram-title">{name}</title>
 <style>
-text{{fill:#111827;font:14px system-ui,sans-serif}}
-.heading{{font-weight:650;font-size:20px}}
-.c-quadrant-cross{{stroke:#64748b;stroke-width:1}}
-.c-quadrant-zone-label,.c-chart-axis{{fill:#475569;font-size:12px}}
-.c-gauge-value{{font-size:13px;font-weight:650}}
-.c-chart-empty,.c-arch-node-detail,.c-arch-edge-label,.c-sankey-value{{fill:#475569;font-size:12px}}
-.c-sankey-label,.c-arch-node-label{{font-weight:600}}
-.c-sankey-chip{{fill:white;fill-opacity:.90;stroke:#e2e8f0}}
-.c-venn-circle{{fill:#0f766e;fill-opacity:.16;stroke:#0f766e;stroke-width:1.8}}
+svg{{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;fill:#111827}}
+.heading{{font-weight:650;font-size:18px}}
+.c-sankey-node{{stroke:#fff;stroke-width:1}}
+.c-sankey-label,.c-radar-label,.c-quadrant-point-label{{font-size:13px;font-weight:500}}
+.c-radar-label,.c-radar-legend text,.c-chart-axis{{fill:#475569}}
+.c-radar-legend text,.c-chart-axis{{font-size:12px}}
+.c-quadrant-cross{{stroke:#94a3b8;stroke-width:1;stroke-dasharray:6 4}}
+.c-quadrant-zone-label{{fill:#64748b;font-size:18px;font-weight:700;letter-spacing:1px}}
+.c-gauge-value{{font-size:13px;font-weight:600}}
+.c-chart-empty,.c-arch-node-detail,.c-arch-edge-label{{fill:#475569;font-size:11px}}
+.c-arch-node-label{{font-size:13px;font-weight:600}}
+.c-sankey-value{{fill:#475569;font-size:13px;font-variant-numeric:tabular-nums}}
+.c-sankey-chip{{fill:#fff;fill-opacity:.85}}
+.c-venn-circle{{fill:#0f766e;fill-opacity:.18;stroke:#0f766e;stroke-width:2}}
+.c-venn-circle-default{{fill:#64748b;stroke:#475569}}
 .c-venn-circle-green{{fill:#15803d;stroke:#15803d}}
 .c-venn-circle-yellow{{fill:#a16207;stroke:#a16207}}
 .c-venn-circle-red{{fill:#b91c1c;stroke:#b91c1c}}
-.c-venn-label{{font-weight:650}}
+.c-venn-label{{font-weight:600}}
+.c-venn-label-default{{fill:#46544e}}
+.c-venn-label-teal{{fill:#0f766e}}
+.c-venn-label-green{{fill:#15803d}}
+.c-venn-label-yellow{{fill:#a16207}}
+.c-venn-label-red{{fill:#b91c1c}}
+.c-venn-overlap-label{{fill:#27332e;font-weight:500}}
+.c-venn-matrix rect{{stroke:#e1e7e3;stroke-width:1}}
+.c-venn-matrix text{{font-weight:600}}
+.c-venn-head-cell rect{{fill:#f4f6f4}}
+.c-venn-head-cell text{{font-size:11px;letter-spacing:.5px}}
+.c-venn-total-cell rect{{fill:#edf7ee}}
+.c-venn-overlap-cell rect{{fill:#fbf5e7}}
+.c-venn-all-cell rect{{fill:#e9f5f2}}
+.c-venn-empty-cell rect{{fill:#fff}}
+.c-venn-empty-cell text{{font-weight:400}}
+.c-org-connector{{fill:none;stroke:#bac5be;stroke-width:2}}
+.c-org-box{{fill:#f7f9f7;stroke:#dce4de;stroke-width:1}}
+.c-org-name{{font-size:14px;font-weight:600}}
+.c-org-detail{{fill:#475569;font-size:12px}}
+.c-org-tag{{font-size:10px;font-weight:600}}
 </style>
 <rect width="100%" height="100%" fill="white"/>
 <text class="heading" x="18" y="29">{name}</text>
@@ -781,66 +829,4 @@ text{{fill:#111827;font:14px system-ui,sans-serif}}
 </svg>
 "##
     )
-}
-
-fn org_svg(name: &str, people: &[OrgPerson]) -> String {
-    let mut body = String::new();
-    let mut row = 0;
-    let mut width = 660.0_f64;
-    fn visit(
-        out: &mut String,
-        p: &OrgPerson,
-        row: &mut u32,
-        depth: u32,
-        parent: Option<(u32, u32)>,
-        width: &mut f64,
-    ) {
-        let x = 18 + depth * 20;
-        let y = 60 + *row * 42;
-        *row += 1;
-        let label = clean(&p.name);
-        let detail = p
-            .title
-            .iter()
-            .map(String::as_str)
-            .chain(p.tags.iter().map(|t| t.label.as_str()))
-            .map(clean)
-            .collect::<Vec<_>>()
-            .join(" · ");
-        let widest = label.chars().count().max(detail.chars().count()) as f64;
-        let card_w = (widest.mul_add(8.5, 24.0)).max(180.0);
-        *width = width.max(f64::from(x) + card_w + 18.0);
-        if let Some((px, py)) = parent {
-            let track = x - 7;
-            let mid = y + 17;
-            let _ = write!(
-                out,
-                r##"<path d="M {px} {py} H {track} V {mid} H {x}" fill="none" stroke="#94a3b8" stroke-width="1.5"/>"##
-            );
-        }
-        let color = p.color.hex();
-        let label = esc(&label);
-        let detail = esc(&detail);
-        let _ = write!(
-            out,
-            r##"<rect x="{x}" y="{y}" width="{card_w}" height="34" rx="5" fill="#f8fafc" stroke="#cbd5e1"/><rect x="{x}" y="{y}" width="4" height="34" rx="2" fill="{color}"/><text x="{}" y="{}" font-weight="600">{label}</text>"##,
-            x + 11,
-            y + if detail.is_empty() { 22 } else { 14 }
-        );
-        if !detail.is_empty() {
-            let _ = write!(
-                out,
-                r#"<text x="{}" y="{}" class="c-arch-node-detail">{detail}</text>"#,
-                x + 11,
-                y + 28
-            );
-        }
-        for report in &p.reports {
-            visit(out, report, row, depth + 1, Some((x + 9, y + 34)), width);
-        }
-    }
-    for person in people {
-        visit(&mut body, person, &mut row, 0, None, &mut width);
-    }
-    wrap_svg(name, width, f64::from(68 + row * 42), &body)
 }
