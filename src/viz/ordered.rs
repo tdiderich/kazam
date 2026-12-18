@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use anyhow::{bail, Result};
-use unicode_width::UnicodeWidthChar;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
     render::esc,
@@ -129,14 +129,25 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut line = String::new();
     let mut columns = 0;
-    for ch in text.chars() {
-        let cells = ch.width().unwrap_or(0);
-        if columns + cells > width {
-            lines.push(std::mem::take(&mut line));
-            columns = 0;
+    for word in text.split_whitespace() {
+        if !line.is_empty() {
+            if columns + 1 + word.width() > width {
+                lines.push(std::mem::take(&mut line));
+                columns = 0;
+            } else {
+                line.push(' ');
+                columns += 1;
+            }
         }
-        line.push(ch);
-        columns += cells;
+        for ch in word.chars() {
+            let cells = ch.width().unwrap_or(0);
+            if columns + cells > width {
+                lines.push(std::mem::take(&mut line));
+                columns = 0;
+            }
+            line.push(ch);
+            columns += cells;
+        }
     }
     lines.push(line);
     lines
