@@ -31,6 +31,7 @@ fn viz(file: &Path, args: &[&str]) -> Output {
 
 const PAGE: &str = r#"
 title: Diagram examples
+shell: standard
 components:
   - type: sankey
     title: Request flow
