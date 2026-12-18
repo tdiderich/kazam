@@ -129,6 +129,7 @@ kazam viz chart.yaml                         # visual chart in terminal scrollba
 kazam viz chart.yaml --format svg > chart.svg # self-contained vector image
 kazam viz report.yaml --chart 2              # second chart in a page
 cat chart.yaml | kazam viz -                 # read the same YAML from stdin
+kazam viz chart.yaml --width 40               # fit a narrow chat or terminal
 kazam viz chart.yaml --ascii                  # for terminals without Unicode graphics
 ```
 
