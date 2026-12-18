@@ -75,6 +75,335 @@ pub fn render(spec: ChartSpec<'_>) -> Rendered {
     Rendered::new(html)
 }
 
+/// Reuse the site's chart geometry with standalone labels, styles and colors.
+/// The SVG has no HTML wrapper, script, external resource, or theme dependency.
+pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
+    use std::fmt::Write as _;
+
+    let series = coerce_series(spec.data, spec.series);
+    let has_data = series.iter().any(|s| !s.points.is_empty());
+    let has_negative = series.iter().flat_map(|s| s.points).any(|p| p.value < 0.0);
+    let all_zero = series.iter().flat_map(|s| s.points).all(|p| p.value == 0.0);
+    let height = spec.height.unwrap_or_else(|| default_height(spec.kind));
+    let plot = match spec.kind {
+        ChartKind::Pie if has_data && all_zero => {
+            empty_svg(height).replace("No data", "No positive slices")
+        }
+        ChartKind::Pie => {
+            let height = height.min(700);
+            // A single positive slice fills the circle, even if zero-size
+            // slices are also present. Keep its original palette index.
+            let nonzero = series.first().map(|s| {
+                s.points
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.value > 0.0)
+                    .collect::<Vec<_>>()
+            });
+            match (series.first(), nonzero.as_deref()) {
+                (Some(first), Some([(i, point)])) => {
+                    let cy = f64::from(height) / 2.0;
+                    let cx = cy + 20.0;
+                    let radius = cy - 16.0;
+                    let fill = series_color(point.color.or(first.color), *i);
+                    format!(
+                        r#"<svg viewBox="0 0 {WIDE_W} {height}"><circle cx="{cx}" cy="{cy}" r="{radius}" fill="{fill}"><title>{}: {}</title></circle></svg>"#,
+                        esc(&point.label),
+                        point.value
+                    )
+                }
+                _ => render_pie(&series, height),
+            }
+        }
+        ChartKind::Bar | ChartKind::Timeseries if has_data && (has_negative || all_zero) => {
+            standalone_signed_plot(&spec, &series, height)
+        }
+        ChartKind::Bar => render_bar(
+            &series,
+            height,
+            spec.orientation,
+            spec.x_label,
+            spec.y_label,
+        ),
+        ChartKind::Timeseries => render_timeseries(&series, height, spec.x_label, spec.y_label),
+    };
+
+    let title = spec.title.as_deref().filter(|t| !t.is_empty());
+    let name = title
+        .map(str::to_string)
+        .unwrap_or_else(|| default_aria(spec.kind));
+    let plot_y = if title.is_some() { 43 } else { 10 };
+    let axes_y = plot_y + height + 14;
+    let mut axes = Vec::new();
+    if !matches!(spec.kind, ChartKind::Pie) {
+        if let Some(x) = spec.x_label.as_deref() {
+            axes.push(format!("X: {x}"));
+        }
+        if let Some(y) = spec.y_label.as_deref() {
+            axes.push(format!("Y: {y}"));
+        }
+    }
+    let legend_y = axes_y + if axes.is_empty() { 0 } else { 22 };
+    let legend: Vec<(String, &str)> = match spec.kind {
+        ChartKind::Pie => series
+            .first()
+            .into_iter()
+            .flat_map(|s| {
+                s.points.iter().enumerate().map(|(i, p)| {
+                    (
+                        format!("{}: {}", p.label, p.value),
+                        series_color(p.color.or(s.color), i),
+                    )
+                })
+            })
+            .collect(),
+        _ if series.len() > 1 => series
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.label.to_string(), series_color(s.color, i)))
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let image_height =
+        legend_y + u32::try_from(legend.len().div_ceil(3)).unwrap_or_default() * 20 + 8;
+    let mut out = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE_W} {image_height}" width="{WIDE_W}" height="{image_height}" role="img" aria-labelledby="chart-title chart-data"><title id="chart-title">{}</title><desc id="chart-data">"#,
+        esc(&name)
+    );
+    if !has_data {
+        out.push_str("No data.");
+    }
+    for s in &series {
+        for p in s.points {
+            if !s.label.is_empty() {
+                let _ = write!(out, "{} / ", esc(s.label));
+            }
+            let _ = write!(out, "{}: {}; ", esc(&p.label), p.value);
+        }
+    }
+    out.push_str(
+        r##"</desc><style>
+text{font-family:system-ui,sans-serif;fill:#1f2937}
+.c-chart-grid{stroke:#d7dde6;stroke-width:1}
+.c-chart-axis,.c-chart-empty{fill:#526072;font-size:13px}
+.c-chart-axis-y,.c-chart-axis-y-right{text-anchor:end}
+.c-chart-axis-x{text-anchor:middle}
+.c-chart-bar{rx:2px}
+.c-chart-slice{stroke:#fff;stroke-width:2}
+</style><rect width="100%" height="100%" fill="#fff"/>"##,
+    );
+    if let Some(title) = title {
+        let _ = write!(
+            out,
+            r#"<text x="24" y="28" font-size="21" font-weight="700">{}</text>"#,
+            esc(&fit_px(title, 660.0))
+        );
+    }
+    let plot = plot.replacen(
+        "<svg ",
+        &format!(r#"<svg x="0" y="{plot_y}" width="{WIDE_W}" height="{height}" "#),
+        1,
+    );
+    out.push_str(&plot);
+    if !axes.is_empty() {
+        let _ = write!(
+            out,
+            r#"<text x="24" y="{axes_y}" font-size="13">{}</text>"#,
+            esc(&fit_px(&axes.join("   ·   "), 660.0))
+        );
+    }
+    for (i, (label, fill)) in legend.iter().enumerate() {
+        let x = 24 + (i % 3) * 232;
+        let y = legend_y + u32::try_from(i / 3 + 1).unwrap_or_default() * 20 - 5;
+        let _ = write!(
+            out,
+            r#"<rect x="{x}" y="{}" width="10" height="10" rx="2" fill="{fill}"/><text x="{}" y="{y}" font-size="12">{}</text>"#,
+            y - 10,
+            x + 16,
+            esc(&fit_px(label, 195.0))
+        );
+    }
+    out.push_str("</svg>\n");
+    // Spell out the default palette, including when exporting to consumers
+    // that do not implement CSS custom properties in presentation attributes.
+    for (var, hex) in THEME_CYCLE.iter().zip([
+        "#00767c", "#307d43", "#b16300", "#c03a4b", "#5773a5", "#798397",
+    ]) {
+        out = out.replace(&format!(r#""{var}""#), &format!(r#""{hex}""#));
+    }
+    out
+}
+
+/// Draw a zero baseline for signed data. The site renderer's longstanding
+/// nonnegative scale is unchanged; standalone outputs must not drop a
+/// negative value or plot it outside the image.
+fn standalone_signed_plot(spec: &ChartSpec<'_>, series: &[NormSeries], height: u32) -> String {
+    use std::fmt::Write as _;
+
+    let buckets = collect_buckets(series);
+    let horizontal =
+        matches!(spec.kind, ChartKind::Bar) && spec.orientation == ChartOrientation::Horizontal;
+    let (left, right, top, bottom) = (100.0, WIDE_W - 24.0, 18.0, f64::from(height) - 38.0);
+    let mut lo = 0.0_f64;
+    let mut hi = 0.0_f64;
+    for b in &buckets {
+        let points = series
+            .iter()
+            .filter_map(|s| s.points.iter().find(|p| &p.label == b));
+        if matches!(spec.kind, ChartKind::Bar) {
+            let (negative, positive) = points.fold((0.0, 0.0), |(n, p), item| {
+                (n + item.value.min(0.0), p + item.value.max(0.0))
+            });
+            lo = lo.min(negative);
+            hi = hi.max(positive);
+        } else {
+            for item in points {
+                lo = lo.min(item.value);
+                hi = hi.max(item.value);
+            }
+        }
+    }
+    if lo == hi {
+        hi = 1.0;
+    }
+    let unit = |v: f64| (v - lo) / (hi - lo);
+    let x_val = |v| left + unit(v) * (right - left);
+    let y_val = |v| bottom - unit(v) * (bottom - top);
+    let slot = if horizontal {
+        bottom - top
+    } else {
+        right - left
+    } / buckets.len() as f64;
+    let center = |i: usize| if horizontal { top } else { left } + (i as f64 + 0.5) * slot;
+    let mut out = format!(r#"<svg viewBox="0 0 {WIDE_W} {height}" class="c-chart-svg">"#);
+
+    if horizontal {
+        let x = x_val(0.0);
+        let _ = write!(
+            out,
+            r#"<line x1="{x:.2}" y1="{top}" x2="{x:.2}" y2="{bottom}" class="c-chart-grid"/><text x="{x:.2}" y="{}" class="c-chart-axis c-chart-axis-x">0</text>"#,
+            bottom + 16.0
+        );
+        for v in [lo, hi].into_iter().filter(|v| *v != 0.0) {
+            let _ = write!(
+                out,
+                r#"<text x="{:.2}" y="{}" class="c-chart-axis c-chart-axis-x">{}</text>"#,
+                x_val(v),
+                bottom + 16.0,
+                fmt_num(v)
+            );
+        }
+    } else {
+        let y = y_val(0.0);
+        let _ = write!(
+            out,
+            r#"<line x1="{left}" y1="{y:.2}" x2="{right}" y2="{y:.2}" class="c-chart-grid"/><text x="{}" y="{y:.2}" class="c-chart-axis c-chart-axis-y">0</text>"#,
+            left - 8.0
+        );
+        for v in [lo, hi].into_iter().filter(|v| *v != 0.0) {
+            let _ = write!(
+                out,
+                r#"<text x="{}" y="{:.2}" class="c-chart-axis c-chart-axis-y">{}</text>"#,
+                left - 8.0,
+                y_val(v),
+                fmt_num(v)
+            );
+        }
+    }
+    let label_every = buckets.len().div_ceil(if horizontal { 12 } else { 8 });
+    for (i, bucket) in buckets.iter().enumerate() {
+        if i % label_every == 0 || i + 1 == buckets.len() {
+            let label = esc(&fit_px(bucket, if horizontal { 89.0 } else { 67.0 }));
+            if horizontal {
+                let _ = write!(
+                    out,
+                    r#"<text x="{}" y="{:.2}" class="c-chart-axis c-chart-axis-y">{label}</text>"#,
+                    left - 8.0,
+                    center(i) + 4.0
+                );
+            } else {
+                let _ = write!(
+                    out,
+                    r#"<text x="{:.2}" y="{}" class="c-chart-axis c-chart-axis-x">{label}</text>"#,
+                    center(i),
+                    bottom + 20.0
+                );
+            }
+        }
+        if matches!(spec.kind, ChartKind::Bar) {
+            let (mut negative, mut positive) = (0.0, 0.0);
+            let thickness = (slot * 0.64).min(36.0);
+            for (j, s) in series.iter().enumerate() {
+                if let Some(p) = s
+                    .points
+                    .iter()
+                    .find(|p| &p.label == bucket)
+                    .filter(|p| p.value != 0.0)
+                {
+                    let stack = if p.value < 0.0 {
+                        &mut negative
+                    } else {
+                        &mut positive
+                    };
+                    let from = *stack;
+                    *stack += p.value;
+                    let (x, y, w, h) = if horizontal {
+                        (
+                            x_val(from.min(*stack)),
+                            center(i) - thickness / 2.0,
+                            (x_val(*stack) - x_val(from)).abs(),
+                            thickness,
+                        )
+                    } else {
+                        (
+                            center(i) - thickness / 2.0,
+                            y_val(from.max(*stack)),
+                            thickness,
+                            (y_val(*stack) - y_val(from)).abs(),
+                        )
+                    };
+                    let color = series_color(s.color, j);
+                    let _ = write!(
+                        out,
+                        r#"<rect x="{x:.2}" y="{y:.2}" width="{w:.2}" height="{h:.2}" class="c-chart-bar" fill="{color}"><title>{}: {}</title></rect>"#,
+                        esc(bucket),
+                        p.value
+                    );
+                }
+            }
+        }
+    }
+    if matches!(spec.kind, ChartKind::Timeseries) {
+        for (j, s) in series.iter().enumerate() {
+            let color = series_color(s.color, j);
+            let mut previous = None;
+            for (i, bucket) in buckets.iter().enumerate() {
+                let Some(p) = s.points.iter().find(|p| &p.label == bucket) else {
+                    previous = None;
+                    continue;
+                };
+                let (x, y) = (center(i), y_val(p.value));
+                if let Some((px, py)) = previous {
+                    let _ = write!(
+                        out,
+                        r#"<line x1="{px:.2}" y1="{py:.2}" x2="{x:.2}" y2="{y:.2}" stroke="{color}" stroke-width="2"/>"#
+                    );
+                }
+                let _ = write!(
+                    out,
+                    r#"<circle cx="{x:.2}" cy="{y:.2}" r="3" fill="{color}"><title>{}: {}</title></circle>"#,
+                    esc(bucket),
+                    p.value
+                );
+                previous = Some((x, y));
+            }
+        }
+    }
+    out.push_str("</svg>");
+    out
+}
+
 /// Visually-hidden data table so screen-reader users get the numbers behind
 /// the SVG. Single-series charts get label/value rows; multi-series charts
 /// get an extra leading series column.
@@ -135,13 +464,13 @@ fn default_aria(k: ChartKind) -> String {
 /// Normalize `data:` / `series:` into a single `Vec<Series>` so the renderers
 /// only ever deal with one shape. A lone `data:` becomes a nameless series of
 /// index 0; a `series:` list passes through as-is.
-struct NormSeries<'a> {
-    label: &'a str,
+pub(crate) struct NormSeries<'a> {
+    pub(crate) label: &'a str,
     color: Option<SemColor>,
-    points: &'a [ChartPoint],
+    pub(crate) points: &'a [ChartPoint],
 }
 
-fn coerce_series<'a>(
+pub(crate) fn coerce_series<'a>(
     data: &'a Option<Vec<ChartPoint>>,
     series: &'a Option<Vec<ChartSeries>>,
 ) -> Vec<NormSeries<'a>> {
@@ -720,7 +1049,7 @@ fn render_timeseries(
 
 /// Union of bucket labels across all series, preserving first-seen order so
 /// months stay in January→December even when one series has holes.
-fn collect_buckets(series: &[NormSeries]) -> Vec<String> {
+pub(crate) fn collect_buckets(series: &[NormSeries]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for s in series {
         for p in s.points {

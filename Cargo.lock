@@ -526,6 +526,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tiny_http",
+ "unicode-width",
  "ureq",
  "walkdir",
  "winnow",
