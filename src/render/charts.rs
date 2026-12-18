@@ -1858,8 +1858,8 @@ pub fn render_quadrant(
             ));
             let label_text = if narrow() {
                 fit_px(&pt.label, plot_w / 2.0 - 12.0)
-            } else if pt.label.len() > 35 {
-                format!("{}…", &pt.label[..32])
+            } else if pt.label.chars().count() > 35 {
+                format!("{}…", pt.label.chars().take(32).collect::<String>())
             } else {
                 pt.label.clone()
             };
