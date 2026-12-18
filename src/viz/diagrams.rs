@@ -1,6 +1,8 @@
 //! CLI adapters for existing visual components. Page rendering stays the source
 //! of truth for SVG diagrams; terminal diagrams favor readable relationships.
 
+mod measurements;
+
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write as _,
@@ -21,7 +23,15 @@ const LIMIT: usize = 240;
 pub(super) fn supports(kind: &str) -> bool {
     matches!(
         kind,
-        "sankey" | "venn" | "org_chart" | "architecture" | "pipeline" | "graph"
+        "sankey"
+            | "venn"
+            | "org_chart"
+            | "architecture"
+            | "pipeline"
+            | "graph"
+            | "radar"
+            | "quadrant"
+            | "gauge"
     )
 }
 
@@ -71,6 +81,36 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
         Component::Architecture { title, height, .. } => (title, height, "Architecture"),
         Component::Graph { title, height, .. } => (title, height, "Graph"),
         Component::Pipeline { title, height, .. } => (title, height, "Pipeline"),
+        Component::Radar {
+            title,
+            height,
+            axes,
+            curves,
+            max,
+            ..
+        } => {
+            measurements::validate_radar(axes, curves, *max)?;
+            if height.is_some_and(|v| v < 128) {
+                bail!("radar height must be at least 128 pixels");
+            }
+            (title, height, "Radar")
+        }
+        Component::Quadrant {
+            title,
+            height,
+            quadrants,
+            points,
+            ..
+        } => {
+            measurements::validate_quadrant(quadrants, points)?;
+            (title, height, "Quadrant")
+        }
+        Component::Gauge {
+            title, items, max, ..
+        } => {
+            measurements::validate_gauge(items, *max)?;
+            (title, &None, "Gauge")
+        }
         _ => bail!("unsupported diagram component"),
     };
     if size.is_some_and(|h| !(80..=1600).contains(&h)) {
@@ -102,6 +142,11 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
                 + outputs.len()
                 + context.len()
         }
+        Component::Radar { axes, curves, .. } => {
+            axes.len() + curves.iter().map(|c| c.values.len()).sum::<usize>()
+        }
+        Component::Quadrant { points, .. } => points.len(),
+        Component::Gauge { items, .. } => items.len(),
         _ => unreachable!(),
     };
     if n > LIMIT {
@@ -381,6 +426,23 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
             }
             items(&mut out, "[Context]", context);
         }
+        Component::Radar {
+            axes, curves, max, ..
+        } => {
+            measurements::radar(&mut out, axes, curves, *max, width, ascii);
+        }
+        Component::Quadrant {
+            x_axis,
+            y_axis,
+            quadrants,
+            points,
+            ..
+        } => {
+            measurements::quadrant(&mut out, x_axis, y_axis, quadrants, points, width, ascii);
+        }
+        Component::Gauge { items, max, .. } => {
+            measurements::gauge(&mut out, items, *max, width, ascii);
+        }
         _ => unreachable!(),
     }
     out
@@ -569,6 +631,37 @@ fn svg(c: &Component, name: &str) -> Result<String> {
             context,
             ..
         } => charts::render_pipeline(title, *height, inputs, stages, outputs, context),
+        Component::Radar {
+            title,
+            height,
+            axes,
+            curves,
+            max,
+            palette,
+            ..
+        } => charts::with_palette(*palette, || {
+            charts::render_radar(title, *height, axes, curves, *max)
+        }),
+        Component::Quadrant {
+            title,
+            height,
+            x_axis,
+            y_axis,
+            quadrants,
+            points,
+            palette,
+            ..
+        } => charts::with_palette(*palette, || {
+            charts::render_quadrant(title, *height, x_axis, y_axis, quadrants, points)
+        }),
+        Component::Gauge {
+            items,
+            columns,
+            max,
+            ..
+        } => {
+            return measurements::gauge_svg(name, items, *columns, *max);
+        }
         _ => unreachable!(),
     };
     let start = rendered
@@ -670,6 +763,9 @@ fn wrap_svg(name: &str, width: f64, height: f64, body: &str) -> String {
 <style>
 text{{fill:#111827;font:14px system-ui,sans-serif}}
 .heading{{font-weight:650;font-size:20px}}
+.c-quadrant-cross{{stroke:#64748b;stroke-width:1}}
+.c-quadrant-zone-label,.c-chart-axis{{fill:#475569;font-size:12px}}
+.c-gauge-value{{font-size:13px;font-weight:650}}
 .c-chart-empty,.c-arch-node-detail,.c-arch-edge-label,.c-sankey-value{{fill:#475569;font-size:12px}}
 .c-sankey-label,.c-arch-node-label{{font-weight:600}}
 .c-sankey-chip{{fill:white;fill-opacity:.90;stroke:#e2e8f0}}

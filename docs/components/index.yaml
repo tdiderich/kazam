@@ -37,7 +37,7 @@ components:
         badge:
           label: new
           color: teal
-        description: "pie, bar (vertical/horizontal), timeseries - inline SVG, themed, stackable"
+        description: "pie, bar, timeseries, scatter, histogram - page SVG, standalone SVG, and terminal"
         links:
           - label: Open →
             href: charts.html

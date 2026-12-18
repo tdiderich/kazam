@@ -13,7 +13,7 @@ components:
   - type: header
     title: Charts
     eyebrow: Reference
-    subtitle: Three kinds - pie, bar, timeseries - rendered as inline SVG at build time. No JS, no runtime. Add a second dimension by passing `series:` instead of `data:`.
+    subtitle: 'Five kinds: pie, bar, timeseries, scatter, histogram. The same YAML also works with kazam viz for terminal output or standalone SVG.'
 
   - type: button_group
     buttons:
@@ -273,6 +273,41 @@ components:
                   - { label: Mon, value: 120 }
                   - { label: Tue, value: 118 }
 
+  - type: section
+    eyebrow: chart · scatter
+    heading: Scatter and histogram
+    components:
+      - type: markdown
+        body: |
+          Scatter plots take 1–240 numeric X/Y pairs in `points` (optional labels).
+          Histogram charts take 1–20,000 finite `observations` and 2–49 strictly
+          increasing `bin_edges`. Each bin includes its left edge and excludes its
+          right edge, except the last bin, which includes both. Out-of-range values
+          are errors, not silently dropped. Equal-width bins have count heights;
+          unequal-width bins use count density so bar area reflects count. Exact
+          counts are included in the page and SVG details and the terminal legend.
+          Terminal cells can overlap or approximate very narrow bins. Use SVG for
+          exact point geometry. Do not mix these fields with chart `data` or `series`.
+
+          Time series treat zero as a measured point. An unknown or missing value
+          is a gap, not a line or zero. Shared labels in multiple series align the
+          buckets; with no shared ordering clues Kazam uses first appearance.
+      - type: chart
+        kind: scatter
+        title: Concurrent jobs and latency
+        x_label: Concurrent jobs
+        y_label: Latency (ms)
+        points:
+          - { x: 0, y: 75, label: Baseline }
+          - { x: 2.5, y: 130, label: Steady }
+          - { x: 5, y: 220, label: Peak }
+      - type: chart
+        kind: histogram
+        title: Build duration
+        x_label: Minutes
+        observations: [0, 1.5, 2, 3, 5]
+        bin_edges: [0, 2, 5]
+
   # ── all options ────────────────────────────
   - type: section
     eyebrow: reference
@@ -282,7 +317,7 @@ components:
         language: yaml
         code: |
           - type: chart
-            kind: pie | bar | timeseries    # required
+            kind: pie | bar | timeseries | scatter | histogram  # required
             title: optional string           # rendered as <figcaption>
             height: 300                      # pixels, default varies by kind
             orientation: vertical | horizontal   # bar only (default vertical)
@@ -299,6 +334,12 @@ components:
                 color: default | green | yellow | red | teal
                 points:
                   - { label: string, value: number }
+            # For scatter instead:
+            points:
+              - { x: number, y: number, label: optional }
+            # For histogram instead:
+            observations: [number, number]
+            bin_edges: [number, number, number]
 
   - type: callout
     variant: info
