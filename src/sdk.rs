@@ -1409,6 +1409,100 @@ const fitLabel = (label: string, budgetPx: number, fontSize = 11): string => {
   return label.length > maxChars ? label.slice(0, Math.max(maxChars - 1, 1)) + "…" : label;
 };
 
+// Numeric scatter/histogram previews mirror the component schema and Rust's
+// exact histogram boundary semantics (final bin includes its right edge).
+function StatisticsSVG({ id, comp }: { id?: string; comp: ComponentData }) {
+  const kind = comp.kind;
+  const title = comp.title as string | undefined;
+  const height = Math.max(96, (comp.height as number) || 280);
+  const palette = comp.palette as string | undefined;
+  const xLabel = comp.x_label as string | undefined;
+  const yLabel = comp.y_label as string | undefined;
+  const points = (comp.points as Array<{ x: number; y: number; label?: string }>) || [];
+  const edges = (comp.bin_edges as number[]) || [];
+  const observations = (comp.observations as number[]) || [];
+  const finite = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e100;
+  const scatter = kind === "scatter";
+  const valid = !comp.data && !comp.series && (scatter
+    ? !comp.observations && !comp.bin_edges && points.length > 0 && points.length <= 240 && points.every(p => finite(p.x) && finite(p.y))
+    : !comp.points && edges.length >= 2 && edges.length <= 49 && observations.length > 0 && observations.length <= 20000
+      && edges.every((e, i) => finite(e) && (i === 0 || e > edges[i - 1]))
+      && observations.every(v => finite(v) && v >= edges[0] && v <= edges[edges.length - 1]));
+  if (!valid) return <div id={id} className="c-chart c-chart-placeholder">Invalid {String(kind)} input</div>;
+
+  const bins = edges.slice(0, -1).map((lo, i) => ({ lo, hi: edges[i + 1], count: 0, h: 0, closed: i + 2 === edges.length }));
+  const reference = edges[1] - edges[0];
+  const density = bins.some(b => Math.abs((b.hi - b.lo) - reference) > reference * 1e-9);
+  for (const v of observations) {
+    const bin = bins.find(b => v >= b.lo && (v < b.hi || (b.closed && v === b.hi)));
+    if (bin) bin.count++;
+  }
+  for (const b of bins) b.h = density ? b.count / (b.hi - b.lo) : b.count;
+  if (bins.some(b => !Number.isFinite(b.h))) return <div id={id} className="c-chart c-chart-placeholder">Histogram density exceeds numeric range</div>;
+  const domain = (a: number[]) => {
+    const [lo, hi] = [Math.min(...a), Math.max(...a)];
+    const pad = Math.max(Math.abs(lo) * 0.1, 1);
+    return lo === hi ? [lo - pad, hi + pad] : [lo, hi];
+  };
+  const [x0, x1] = scatter ? domain(points.map(p => p.x)) : [edges[0], edges[edges.length - 1]];
+  const [y0, y1] = scatter ? domain(points.map(p => p.y)) : [0, Math.max(...bins.map(b => b.h))];
+  const labelY = yLabel || (!scatter ? (density ? "Count density" : "Count") : "");
+  const color = getColor(undefined, 0, palette);
+  const display = (v: number) => Number(v.toPrecision(4)).toString();
+  const interval = (b: typeof bins[number]) => `[${b.lo}, ${b.hi}${b.closed ? "]" : ")"}`;
+  const draw = (w: number) => {
+    const left = 68, right = w - 24, top = 22, bottom = height - 45;
+    const px = (x: number) => left + (x - x0) / (x1 - x0) * (right - left);
+    const py = (y: number) => bottom - (y - y0) / (y1 - y0) * (bottom - top);
+    return <svg viewBox={`0 0 ${w} ${height}`} role="img" aria-label={title || String(kind)} className="c-chart-svg">
+      {labelY && <text x={left} y={14} className="c-chart-axis">{labelY}</text>}
+      {[0, .25, .5, .75, 1].map(t => {
+        const x = x0 + t * (x1 - x0), y = y0 + t * (y1 - y0);
+        return <React.Fragment key={t}>
+          <line x1={left} x2={right} y1={py(y)} y2={py(y)} className="c-chart-grid" />
+          <text x={left - 8} y={py(y) + 4} className="c-chart-axis c-chart-axis-y">{display(y)}</text>
+          <text x={px(x)} y={bottom + 17} className="c-chart-axis c-chart-axis-x">{display(x)}</text>
+        </React.Fragment>;
+      })}
+      {xLabel && <text x={(left + right) / 2} y={bottom + 35} className="c-chart-axis c-chart-axis-x">{xLabel}</text>}
+      {scatter ? points.map((p, i) => <circle key={i} cx={px(p.x)} cy={py(p.y)} r={4} fill={color} className="c-chart-dot c-chart-scatter-point"><title>{`${p.label || ""} (${p.x}, ${p.y})`.trimStart()}</title></circle>)
+        : bins.map(b => <rect key={b.lo} x={px(b.lo)} y={py(b.h)} width={px(b.hi) - px(b.lo)} height={bottom - py(b.h)} fill={color} stroke="var(--bg)" strokeWidth={0.7} className="c-chart-hist-bin"><title>{`${interval(b)}: ${b.count} observations${density ? `, density ${b.h}` : ""}`}</title></rect>)}
+    </svg>;
+  };
+  return <figure id={id} className={`c-chart c-chart-${kind}`}>
+    {title && <figcaption className="c-chart-title" data-kz-field="title">{title}</figcaption>}
+    <DualPlot wide={draw(720)} narrow={draw(360)} />
+    <table className="sr-only" aria-label={title || String(kind)}><thead><tr>
+      {(scatter ? ["Label", "X", "Y"] : ["Bin", "Count", labelY]).map(h => <th key={h} scope="col">{h}</th>)}
+    </tr></thead><tbody>
+      {scatter ? points.map((p, i) => <tr key={i}><td data-kz-field={`points[${i}].label`}>{p.label}</td><td data-kz-field={`points[${i}].x`}>{p.x}</td><td data-kz-field={`points[${i}].y`}>{p.y}</td></tr>)
+        : bins.map(b => <tr key={b.lo}><td>{interval(b)}</td><td>{b.count}</td><td>{b.h}</td></tr>)}
+    </tbody></table>
+  </figure>;
+}
+
+function orderedTimeBuckets(series: ReadonlyArray<{ points: ReadonlyArray<{ label: string }> }>) {
+  const labels = [...new Set(series.flatMap(s => s.points.map(p => p.label)))];
+  const positions = new Map(labels.map((label, i) => [label, i]));
+  const edges = labels.map(() => new Set<number>());
+  const incoming = labels.map(() => 0);
+  for (const s of series) {
+    for (let i = 1; i < s.points.length; i++) {
+      const a = positions.get(s.points[i - 1].label)!, b = positions.get(s.points[i].label)!;
+      if (a !== b && !edges[a].has(b)) { edges[a].add(b); incoming[b]++; }
+    }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < labels.length; i++) {
+    const next = incoming.indexOf(0);
+    if (next < 0) return labels;
+    out.push(labels[next]);
+    incoming[next] = -1;
+    for (const j of edges[next]) incoming[j]--;
+  }
+  return out;
+}
+
 function ChartSVG({ id, comp }: { id?: string; comp: ComponentData }) {
   const [tip, setTip] = React.useState<{ x: number; y: number; text: string } | null>(null);
   const title = comp.title as string | undefined;
@@ -1417,9 +1511,12 @@ function ChartSVG({ id, comp }: { id?: string; comp: ComponentData }) {
   const kind = (comp.kind as string) || "bar";
   const palette = comp.palette as string | undefined;
   const data = (comp.data as Array<{ label: string; value: number; color?: string }>) || [];
-  const series = (comp.series as Array<{ label: string; color?: string; points: Array<{ label: string; value: number }> }>) || [];
+  const authoredSeries = (comp.series as Array<{ label: string; color?: string; points: Array<{ label: string; value: number }> }>) || [];
+  const series = kind === "timeseries" && authoredSeries.length === 0 && data.length ? [{ label: "", points: data, color: undefined }] : authoredSeries;
   const h = (comp.height as number) || 200;
   const orientation = (comp.orientation as string) || "vertical";
+
+  if (kind === "scatter" || kind === "histogram") return <StatisticsSVG id={id} comp={comp} />;
 
   const Tip = tip ? (
     <g pointerEvents="none">
@@ -1526,32 +1623,41 @@ function ChartSVG({ id, comp }: { id?: string; comp: ComponentData }) {
       }
     } else if (kind === "timeseries" && series.length > 0) {
       const allPoints = series.flatMap(s => s.points);
-      const maxVal = Math.max(...allPoints.map(p => p.value), 1);
+      const minVal = Math.min(0, ...allPoints.map(p => p.value));
+      const rawMax = Math.max(0, ...allPoints.map(p => p.value));
+      const maxVal = minVal === rawMax ? 1 : rawMax;
       const vw = narrow ? 320 : 600;
       const pad = { l: 50, r: 20, t: 20, b: 24 };
       const plotW = vw - pad.l - pad.r;
       const plotH = h - pad.t - pad.b;
-      const n = series[0]?.points.length || 1;
+      const buckets = orderedTimeBuckets(series);
+      const n = buckets.length;
+      const xAt = (i: number) => pad.l + (n === 1 ? 0.5 : i / Math.max(n - 1, 1)) * plotW;
+      const yAt = (v: number) => pad.t + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
       const gridLines = [0, 0.25, 0.5, 0.75, 1].map((frac, gi) => {
         const y = pad.t + plotH * (1 - frac);
-        const val = Math.round(maxVal * frac);
+        const val = Number((minVal + (maxVal - minVal) * frac).toPrecision(4));
         return <React.Fragment key={gi}>
           <line x1={pad.l} y1={y} x2={vw - pad.r} y2={y} stroke="var(--color-text-muted, #999)" strokeWidth="0.5" strokeOpacity="0.2" />
           <text x={pad.l - 6} y={y + 4} textAnchor="end" fontSize={fs - 1} fill="var(--color-text-muted, #999)">{val}</text>
         </React.Fragment>;
       });
       const lines = series.map((s, si) => {
-        const pts = s.points.map((p, pi) => {
-          const x = pad.l + (pi / Math.max(n - 1, 1)) * plotW;
-          const y = pad.t + plotH - (p.value / maxVal) * plotH;
-          return `${x},${y}`;
+        const values = new Map(s.points.map(p => [p.label, p.value]));
+        let previous = false;
+        const path = buckets.map((label, i) => {
+          const v = values.get(label);
+          if (v === undefined || !Number.isFinite(v)) { previous = false; return ""; }
+          const command = previous ? "L" : "M";
+          previous = true;
+          return `${command}${xAt(i)},${yAt(v)}`;
         }).join(" ");
-        return <polyline key={si} points={pts} fill="none" stroke={getColor(s.color, si, palette)} strokeWidth="2.5" strokeLinejoin="round" />;
+        return <path key={si} d={path} fill="none" stroke={getColor(s.color, si, palette)} strokeWidth="2.5" strokeLinejoin="round" />;
       });
       const dots = series.map((s, si) =>
-        s.points.map((p, pi) => {
-          const x = pad.l + (pi / Math.max(n - 1, 1)) * plotW;
-          const y = pad.t + plotH - (p.value / maxVal) * plotH;
+        s.points.filter(p => Number.isFinite(p.value)).map((p, pi) => {
+          const x = xAt(buckets.indexOf(p.label));
+          const y = yAt(p.value);
           const label = series.length > 1 ? `${s.label}: ${p.value}` : String(p.value);
           return <circle key={`${si}-${pi}`} cx={x} cy={y} r={4} fill={getColor(s.color, si, palette)} className="c-chart-dot" data-kz-field={`series[${si}].points[${pi}].value`} onMouseEnter={() => setTip({ x, y: y - 4, text: label })} onMouseLeave={() => setTip(null)} />;
         })
@@ -1561,13 +1667,13 @@ function ChartSVG({ id, comp }: { id?: string; comp: ComponentData }) {
       const maxLabels = narrow ? 4 : 8;
       const labelStep = Math.ceil(n / maxLabels);
       const labelSlotPx = plotW / Math.min(n, maxLabels);
-      const labels = (series[0]?.points || []).map((p, pi) => {
+      const labels = buckets.map((label, pi) => {
         const isLast = pi === n - 1;
         if (!isLast && pi % labelStep !== 0) return null;
         if (!isLast && n - 1 - pi < labelStep / 2) return null;
-        const x = pad.l + (pi / Math.max(n - 1, 1)) * plotW;
-        const shown = fitLabel(p.label, labelSlotPx - 6, fs - 1);
-        return <text key={pi} x={x} y={h - 2} textAnchor="middle" fontSize={fs - 1} fill="var(--color-text-muted, #999)" data-kz-field={`series[0].points[${pi}].label`}>{shown}{shown !== p.label && <title>{p.label}</title>}</text>;
+        const x = xAt(pi);
+        const shown = fitLabel(label, labelSlotPx - 6, fs - 1);
+        return <text key={pi} x={x} y={h - 2} textAnchor="middle" fontSize={fs - 1} fill="var(--color-text-muted, #999)">{shown}{shown !== label && <title>{label}</title>}</text>;
       });
       const legend = series.length > 1 ? series.map((s, si) => (
         <div key={si} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
@@ -6270,6 +6376,7 @@ mod tests {
         let helpers: &[(&str, &str)] = &[
             ("org_chart", "function OrgNode("),
             ("chart", "function ChartSVG("),
+            ("chart", "function StatisticsSVG("),
             ("graph", "function GraphSVG("),
             ("accordion", "function AccordionView("),
             ("call_log", "function CallLogView("),

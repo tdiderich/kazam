@@ -251,9 +251,23 @@ pub fn render(c: &Component, base: &str, config: &SiteConfig) -> Rendered {
             orientation,
             data,
             series,
+            points,
+            observations,
+            bin_edges,
             palette,
             ..
         } => charts::with_palette(*palette, || {
+            let stats = crate::chart_stats::prepare(
+                *kind,
+                crate::chart_stats::Input {
+                    points,
+                    observations,
+                    bin_edges,
+                },
+                data.is_some() || series.is_some(),
+            )
+            .ok()
+            .flatten();
             charts::render(charts::ChartSpec {
                 kind: *kind,
                 title,
@@ -263,6 +277,7 @@ pub fn render(c: &Component, base: &str, config: &SiteConfig) -> Rendered {
                 orientation: *orientation,
                 data,
                 series,
+                statistics: stats.as_ref(),
             })
         }),
         Component::RoleMap { title, .. } => role_map(title.as_deref(), config, base),
@@ -2692,7 +2707,7 @@ fn venn_split_label(label: &str) -> (String, String) {
     (t.to_string(), String::new())
 }
 
-fn venn(
+pub(crate) fn venn(
     sets: &[VennSet],
     overlaps: &[VennOverlap],
     title: Option<&str>,
@@ -3656,7 +3671,7 @@ fn rule_list(items: &[RuleItem]) -> Rendered {
 
 // ── Gauge ────────────────────────────────────────
 
-fn gauge(items: &[GaugeItem], title: Option<&str>, columns: u32, max: f64) -> Rendered {
+pub(crate) fn gauge(items: &[GaugeItem], title: Option<&str>, columns: u32, max: f64) -> Rendered {
     let max_val = if max <= 0.0 { 100.0 } else { max };
     let mut h = format!(
         r#"<div class="c-gauge-grid" style="--gauge-cols: {}">"#,

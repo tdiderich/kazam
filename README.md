@@ -134,8 +134,15 @@ kazam viz chart.yaml --ascii                  # for terminals without Unicode gr
 ```
 
 Use the same `type: chart` YAML in a Kazam page or on its own. Bar,
-`timeseries`, and pie are supported; if a page has multiple charts, select one
-by its 1-based position. See the [visualization catalog](https://tdiderich.github.io/kazam/components/visualizations.html) to choose by task and check which components support each output.
+`timeseries`, pie, scatter, and histogram are supported. On a page,
+`--chart N` selects by 1-based position among charts. Sankey, Venn, org charts,
+architecture, pipeline, graph, radar, quadrant, and gauge also use their existing
+component YAML. Pick a diagram or chart by 1-based position among supported page
+components with `--component N`. The terminal uses a compact, scrollback-friendly
+view rather than reproducing webpage interactivity.
+See the [visualization catalog](https://tdiderich.github.io/kazam/components/visualizations.html)
+to choose by task and the [chart reference](https://tdiderich.github.io/kazam/components/charts.html)
+for input fields and examples.
 
 ## Agent Graph Language (`.agl`)
 
