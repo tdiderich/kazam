@@ -145,7 +145,7 @@ data:
 
 #[test]
 fn invalid_input_is_reported_only_on_stderr() {
-    assert!(failed(viz("type: graph\n", &[])).contains("unsupported component"));
+    assert!(failed(viz("type: markdown\n", &[])).contains("unsupported component"));
     assert!(failed(viz(
         "type: chart\nkind: pie\ndata: [{label: x, value: -1}]\n",
         &[]

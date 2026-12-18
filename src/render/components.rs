@@ -2692,7 +2692,7 @@ fn venn_split_label(label: &str) -> (String, String) {
     (t.to_string(), String::new())
 }
 
-fn venn(
+pub(crate) fn venn(
     sets: &[VennSet],
     overlaps: &[VennOverlap],
     title: Option<&str>,

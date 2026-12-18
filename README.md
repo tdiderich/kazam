@@ -135,7 +135,11 @@ kazam viz chart.yaml --ascii                  # for terminals without Unicode gr
 
 Use the same `type: chart` YAML in a Kazam page or on its own. Bar,
 `timeseries`, and pie are supported; if a page has multiple charts, select one
-by its 1-based position.
+by its 1-based position among charts. For Sankey, Venn, org chart, architecture,
+pipeline, and graph diagrams, use the same commands with their existing component
+YAML. Use `--component 2` to select the second supported visual component in a
+page containing both charts and diagrams. Terminal diagrams preserve relationships
+and values, but use a compact text layout where the webpage is interactive.
 
 ## Agent Graph Language (`.agl`)
 
