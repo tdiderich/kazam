@@ -626,7 +626,7 @@ fn signal() -> bool {
 
 /// Color for series (or slice/node) `idx`: the author's semantic color when
 /// set, else the next step of the palette.
-fn series_color(series_color: Option<SemColor>, idx: usize) -> &'static str {
+pub(crate) fn series_color(series_color: Option<SemColor>, idx: usize) -> &'static str {
     match (series_color, signal()) {
         (Some(c), true) => c.hex(),
         (Some(c), false) => theme_sem(c),

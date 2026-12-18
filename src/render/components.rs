@@ -2693,7 +2693,7 @@ fn venn_tspans(h: &mut String, fit: &VennFit, x: f64, avail: f64, weight: f64) {
 
 // Split "NAME (count)" into its parts for the matrix view. Labels without a
 // trailing parenthetical keep the whole label as the name and no count.
-fn venn_split_label(label: &str) -> (String, String) {
+pub(crate) fn venn_split_label(label: &str) -> (String, String) {
     let t = label.trim();
     if t.ends_with(')') {
         if let Some(open) = t.rfind('(') {
