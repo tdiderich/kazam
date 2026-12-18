@@ -1,5 +1,7 @@
 # kazam connect - Verb Catalog & Runtime Spec
 
+> Deprecated: `kazam connect` and API-pull `.map.yaml` recipes are kept for existing workflows. Do not start new recipes with this runtime. For new workflows, fetch data outside Kazam and pass the resulting JSON or YAML to your local workflow. No removal release has been announced.
+
 Declarative YAML verbs that `kazam connect` interprets in Rust. No scripting
 language. Agents edit YAML, the binary executes it.
 

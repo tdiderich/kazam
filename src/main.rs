@@ -175,7 +175,7 @@ enum Command {
         #[command(subcommand)]
         command: WishCommand,
     },
-    /// Pull data from vendor APIs, transform, aggregate, and output to curata or terminal
+    /// Deprecated: run legacy .map.yaml recipes that pull and transform data from vendor APIs
     Connect {
         #[command(subcommand)]
         command: connect::ConnectCommand,

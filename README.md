@@ -423,7 +423,7 @@ Install a wish from the registry into local wishes/
 
 #### `kazam connect`
 
-Pull data from vendor APIs, transform, aggregate, and output to curata or terminal
+Deprecated: run legacy .map.yaml recipes that pull and transform data from vendor APIs
 
 | Flag | Default | Description |
 |---|---|---|

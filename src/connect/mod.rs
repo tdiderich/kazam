@@ -42,6 +42,10 @@ pub enum ConnectCommand {
 }
 
 pub fn run(command: ConnectCommand, dir: &Path) -> Result<()> {
+    eprintln!(
+        "warning: kazam connect and API-pull .map.yaml recipes are deprecated; \
+         existing recipes still work. Fetch data outside Kazam for new workflows."
+    );
     match command {
         ConnectCommand::Run {
             vendor,
