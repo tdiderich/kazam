@@ -15,6 +15,11 @@ components:
     eyebrow: Reference
     subtitle: Three kinds - pie, bar, timeseries - rendered as inline SVG at build time. No JS, no runtime. Add a second dimension by passing `series:` instead of `data:`.
 
+  - type: button_group
+    buttons:
+      - label: Choose a visualization by task
+        href: visualizations.html
+
   # ── pie ────────────────────────────────────
   - type: section
     eyebrow: chart · pie

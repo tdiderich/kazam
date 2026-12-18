@@ -140,6 +140,8 @@ pipeline, and graph diagrams, use the same commands with their existing componen
 YAML. Use `--component 2` to select the second supported visual component in a
 page containing both charts and diagrams. Terminal diagrams preserve relationships
 and values, but use a compact text layout where the webpage is interactive.
+See the [visualization catalog](https://tdiderich.github.io/kazam/components/visualizations.html)
+to choose by task and check which components support each output.
 
 ## Agent Graph Language (`.agl`)
 
