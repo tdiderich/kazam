@@ -124,13 +124,13 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
             }
             reject_cycles(connections.iter().map(|e| (e.from.as_str(), e.to.as_str())))?;
         }
-        Component::Graph { nodes, .. } => {
+        Component::Graph { nodes, .. }
             if nodes.iter().any(|n| {
                 n.row.is_some_and(|i| i >= LIMIT as u32)
                     || n.column.is_some_and(|i| i >= LIMIT as u32)
-            }) {
-                bail!("graph row and column indexes must be smaller than {LIMIT}");
-            }
+            }) =>
+        {
+            bail!("graph row and column indexes must be smaller than {LIMIT}");
         }
         _ => {}
     }
