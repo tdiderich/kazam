@@ -1529,6 +1529,9 @@ pub fn list_packs(url: Option<String>, api_key: Option<String>) -> Result<()> {
 mod tests {
     use super::*;
 
+    // Tests that set KAZAM_CURATA_URL hold this, or they race in parallel.
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn parses_pages_url() {
         let (base, slug, org) =
@@ -2021,6 +2024,7 @@ components:
 
     #[test]
     fn resolve_install_input_bare_slug_needs_configured_instance() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::remove_var(CURATA_URL_ENV);
 
@@ -2039,6 +2043,7 @@ components:
 
     #[test]
     fn resolve_install_input_bare_slug_resolves_against_configured_instance() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://curata.example.com/");
 
@@ -2229,6 +2234,7 @@ components:
 
     #[test]
     fn configured_base_url_prefers_explicit_over_env() {
+        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://env.example.com");
 

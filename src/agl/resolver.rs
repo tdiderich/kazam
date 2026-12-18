@@ -155,9 +155,12 @@ mod tests {
     use std::fs;
 
     fn tempdir() -> PathBuf {
+        // The clock alone can repeat across parallel tests on macOS.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
-            "kazam-agl-resolver-test-{}-{}",
+            "kazam-agl-resolver-test-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
