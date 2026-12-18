@@ -1,8 +1,8 @@
 //! Generates the CLI command reference from clap's own `--help` metadata,
-//! and keeps README.md's embedded copy of it in sync. The reference isn't
+//! and keeps the checked-in reference in sync. The reference isn't
 //! hand-maintained: it's derived straight from doc comments on `Command`
 //! and its nested `Subcommand` enums in `main.rs`, so drift between the CLI
-//! and its docs shows up as a diff, not a stale README nobody notices.
+//! and its docs shows up as a diff, not a stale reference nobody notices.
 
 use anyhow::{bail, Context, Result};
 use clap::CommandFactory;
@@ -87,7 +87,7 @@ fn walk(cmd: &clap::Command, path: &str, out: &mut String) {
     }
 }
 
-/// `--write` patches README.md's marked block in place. `--check` compares
+/// `--write` patches docs/cli-reference.md's marked block in place. `--check` compares
 /// without writing and exits 1 on drift, for CI. Neither flag just prints
 /// `generate()`'s output, useful for eyeballing or piping.
 pub fn write_or_check(write: bool, check: bool) -> Result<()> {
@@ -96,45 +96,45 @@ pub fn write_or_check(write: bool, check: bool) -> Result<()> {
         return Ok(());
     }
 
-    let readme_path = "README.md";
-    let readme = std::fs::read_to_string(readme_path)
-        .with_context(|| format!("failed to read {readme_path}"))?;
+    let reference_path = "docs/cli-reference.md";
+    let reference = std::fs::read_to_string(reference_path)
+        .with_context(|| format!("failed to read {reference_path}"))?;
 
-    let start = readme.find(START_MARKER).with_context(|| {
-        format!("{readme_path} is missing {START_MARKER} - add it where the reference should live")
+    let start = reference.find(START_MARKER).with_context(|| {
+        format!("{reference_path} is missing {START_MARKER} - add it where the reference should live")
     })?;
-    let end = readme.find(END_MARKER).with_context(|| {
-        format!("{readme_path} is missing {END_MARKER} - add it where the reference should live")
+    let end = reference.find(END_MARKER).with_context(|| {
+        format!("{reference_path} is missing {END_MARKER} - add it where the reference should live")
     })?;
     if end < start {
-        bail!("{END_MARKER} appears before {START_MARKER} in {readme_path}");
+        bail!("{END_MARKER} appears before {START_MARKER} in {reference_path}");
     }
 
-    let current_block = &readme[start + START_MARKER.len()..end];
+    let current_block = &reference[start + START_MARKER.len()..end];
     let generated = generate();
     let expected_block = format!("\n\n{generated}\n");
 
     if check {
         if current_block == expected_block {
-            println!("README.md's CLI reference is up to date");
+            println!("docs/cli-reference.md's CLI reference is up to date");
             return Ok(());
         }
         bail!(
-            "README.md's CLI reference is stale - run `kazam cli-reference --write` and commit the diff"
+            "docs/cli-reference.md's CLI reference is stale - run `kazam cli-reference --write` and commit the diff"
         );
     }
 
-    let new_readme = format!(
+    let new_reference = format!(
         "{}{}{}{}{}",
-        &readme[..start],
+        &reference[..start],
         START_MARKER,
         expected_block,
         END_MARKER,
-        &readme[end + END_MARKER.len()..]
+        &reference[end + END_MARKER.len()..]
     );
-    std::fs::write(readme_path, new_readme)
-        .with_context(|| format!("failed to write {readme_path}"))?;
-    println!("README.md's CLI reference updated");
+    std::fs::write(reference_path, new_reference)
+        .with_context(|| format!("failed to write {reference_path}"))?;
+    println!("docs/cli-reference.md's CLI reference updated");
     Ok(())
 }
 

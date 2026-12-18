@@ -370,10 +370,10 @@ enum Command {
     },
     /// Generate the CLI command reference from --help metadata
     CliReference {
-        /// Write the generated reference into README.md between the markers
+        /// Write the generated reference into docs/cli-reference.md
         #[arg(long)]
         write: bool,
-        /// Exit 1 if README.md's block doesn't match freshly generated output (for CI)
+        /// Exit 1 if docs/cli-reference.md doesn't match freshly generated output (for CI)
         #[arg(long)]
         check: bool,
     },
