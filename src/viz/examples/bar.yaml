@@ -1,0 +1,5 @@
+type: chart
+kind: bar
+title: Release readiness
+orientation: horizontal
+data: [{label: Ready, value: 7}, {label: In review, value: 3}, {label: Blocked, value: 1}]

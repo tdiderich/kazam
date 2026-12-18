@@ -25,8 +25,10 @@ struct Row {
     text: String,
 }
 
+pub(super) const KINDS: &[&str] = &["tree", "timeline", "sequence"];
+
 pub(super) fn supports(kind: &str) -> bool {
-    matches!(kind, "tree" | "timeline" | "sequence")
+    KINDS.contains(&kind)
 }
 
 pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -> Result<String> {

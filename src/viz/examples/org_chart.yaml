@@ -1,0 +1,7 @@
+type: org_chart
+title: Team
+people:
+  - name: Morgan
+    title: Director
+    reports:
+      - {name: Riley, title: Lead}

@@ -1,0 +1,7 @@
+type: graph
+title: Review graph
+nodes:
+  - {id: draft, label: Draft}
+  - {id: done, label: Done}
+edges:
+  - {from: draft, to: done, label: approved}

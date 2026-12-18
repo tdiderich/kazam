@@ -1,0 +1,7 @@
+type: venn
+title: Team overlap
+sets:
+  - {label: Engineering, color: teal}
+  - {label: Success, color: green}
+overlaps:
+  - {sets: [0, 1], label: Launch}

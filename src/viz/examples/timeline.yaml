@@ -1,0 +1,5 @@
+type: timeline
+items:
+  - {name: Prepare, status: completed}
+  - {name: Verify, status: active}
+  - {name: Publish, status: upcoming}

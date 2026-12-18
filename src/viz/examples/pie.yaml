@@ -1,0 +1,4 @@
+type: chart
+kind: pie
+title: Where agent time went
+data: [{label: Implementation, value: 55}, {label: Tests, value: 30}, {label: Review, value: 15}]

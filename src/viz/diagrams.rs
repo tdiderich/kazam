@@ -20,19 +20,20 @@ use super::{clean, Format};
 
 const LIMIT: usize = 240;
 
+pub(super) const KINDS: &[&str] = &[
+    "sankey",
+    "venn",
+    "org_chart",
+    "architecture",
+    "pipeline",
+    "graph",
+    "radar",
+    "quadrant",
+    "gauge",
+];
+
 pub(super) fn supports(kind: &str) -> bool {
-    matches!(
-        kind,
-        "sankey"
-            | "venn"
-            | "org_chart"
-            | "architecture"
-            | "pipeline"
-            | "graph"
-            | "radar"
-            | "quadrant"
-            | "gauge"
-    )
+    KINDS.contains(&kind)
 }
 
 pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -> Result<String> {

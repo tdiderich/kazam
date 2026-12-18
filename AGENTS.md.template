@@ -3,6 +3,10 @@
 This file tells LLMs (Claude, GPT, etc.) how to author pages in a kazam site.
 Read this before generating or editing any `.yaml` file.
 
+For chart or diagram output, start with `kazam viz --list --json` and inspect
+`kazam viz --example KIND`. Author one YAML component; use it in a page or pipe it
+to `kazam viz -` for terminal output or `kazam viz - --format svg` for SVG.
+
 ## What kazam is
 
 kazam is a Rust CLI that does two things: (1) turns YAML files into themed

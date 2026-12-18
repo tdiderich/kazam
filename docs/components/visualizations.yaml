@@ -16,6 +16,21 @@ components:
     subtitle: "Pick what you want to show, then check where the same YAML can render."
 
   - type: section
+    heading: Start from the CLI
+    components:
+      - type: markdown
+        body: |
+          `kazam viz --list` maps your question to a supported shape. Agents can
+          read `kazam viz --list --json` for the exact inventory of the installed
+          binary. `kazam viz --example KIND` prints a complete standalone YAML
+          component; replace the sample values and keep the schema.
+
+          ```sh
+          kazam viz --example scatter | kazam viz - --width 44
+          kazam viz --example sankey | kazam viz - --format svg > flow.svg
+          ```
+
+  - type: section
     heading: Data charts
     components:
       - type: markdown

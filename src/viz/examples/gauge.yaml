@@ -1,0 +1,7 @@
+type: gauge
+title: First-month progress
+columns: 2
+max: 200
+items:
+  - {label: Sign-ups, value: 148}
+  - {label: Active, value: 75}

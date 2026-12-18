@@ -1,3 +1,4 @@
+mod catalog;
 mod diagrams;
 mod ordered;
 
@@ -127,6 +128,14 @@ pub fn run(
         Format::Svg => charts::with_palette(palette, || charts::standalone_svg(spec)),
     };
     write_output(&rendered)
+}
+
+pub fn list(json: bool) -> Result<()> {
+    write_output(&catalog::list(json)?)
+}
+
+pub fn example(kind: &str) -> Result<()> {
+    write_output(catalog::example(kind)?)
 }
 
 fn write_output(rendered: &str) -> Result<()> {
