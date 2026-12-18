@@ -2019,7 +2019,7 @@ components:
         );
     }
 
-    // These two tests mutate the same process-wide variable.
+    // Tests that mutate the same process-wide variable share this lock.
     static CURATA_URL_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
@@ -2234,6 +2234,7 @@ components:
 
     #[test]
     fn configured_base_url_prefers_explicit_over_env() {
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://env.example.com");
 
