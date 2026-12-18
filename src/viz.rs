@@ -1,6 +1,6 @@
 mod diagrams;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde_yaml::Value;
 use std::{
     collections::HashSet,
@@ -120,7 +120,10 @@ fn select(
 ) -> Result<&Value> {
     if let Some(typ) = input.get("type").and_then(Value::as_str) {
         if !supported(typ, chart_index.is_some()) {
-            bail!("unsupported component type {} for this viz selection", clean(typ));
+            bail!(
+                "unsupported component type {} for this viz selection",
+                clean(typ)
+            );
         }
         if chart_index.or(component_index).is_some_and(|n| n != 1) {
             bail!("a standalone visual component has only component 1");
@@ -130,13 +133,21 @@ fn select(
     let mut found = Vec::new();
     collect(input, &mut found, chart_index.is_some());
     match (found.len(), chart_index.or(component_index)) {
-        (0, _) if chart_index.is_some() => bail!("no type: chart components found in this Kazam page"),
+        (0, _) if chart_index.is_some() => {
+            bail!("no type: chart components found in this Kazam page")
+        }
         (0, _) => bail!("no supported chart or diagram components found in this Kazam page"),
         (1, None) => Ok(found[0]),
-        (n, None) if found.iter().all(|v| v.get("type").and_then(Value::as_str) == Some("chart")) => {
+        (n, None)
+            if found
+                .iter()
+                .all(|v| v.get("type").and_then(Value::as_str) == Some("chart")) =>
+        {
             bail!("found {n} charts; use --chart 1 through --chart {n}")
         }
-        (n, None) => bail!("found {n} visual components; use --component 1 through --component {n}"),
+        (n, None) => {
+            bail!("found {n} visual components; use --component 1 through --component {n}")
+        }
         (n, Some(i)) if !(1..=n).contains(&i) && chart_index.is_some() => {
             bail!("chart {i} is out of range (1–{n})")
         }
@@ -166,7 +177,13 @@ fn collect<'a>(node: &'a Value, found: &mut Vec<&'a Value>, charts_only: bool) {
         return;
     }
     for key in [
-        "components", "slides", "tabs", "columns", "children", "items", "component",
+        "components",
+        "slides",
+        "tabs",
+        "columns",
+        "children",
+        "items",
+        "component",
     ] {
         if let Some(children) = node.get(key) {
             collect(children, found, charts_only);

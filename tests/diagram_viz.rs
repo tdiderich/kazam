@@ -1,16 +1,32 @@
-use std::{fs, path::Path, process::{Command, Output}};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_kazam")).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_kazam"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn ok(result: Output) -> String {
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     String::from_utf8(result.stdout).unwrap()
 }
 
 fn viz(file: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_kazam")).arg("viz").arg(file).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_kazam"))
+        .arg("viz")
+        .arg(file)
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 const PAGE: &str = r#"
@@ -68,8 +84,17 @@ fn page_and_cli_share_existing_diagram_yaml() {
     let out = tempfile::tempdir().unwrap();
     let page = repo.path().join("index.yaml");
     fs::write(&page, PAGE).unwrap();
-    fs::write(repo.path().join("kazam.yaml"), "name: Demo\nnav: [{label: Examples, href: index.html}]\n").unwrap();
-    ok(cli(&["build", repo.path().to_str().unwrap(), "--out", out.path().to_str().unwrap()]));
+    fs::write(
+        repo.path().join("kazam.yaml"),
+        "name: Demo\nnav: [{label: Examples, href: index.html}]\n",
+    )
+    .unwrap();
+    ok(cli(&[
+        "build",
+        repo.path().to_str().unwrap(),
+        "--out",
+        out.path().to_str().unwrap(),
+    ]));
     let html = fs::read_to_string(out.path().join("index.html")).unwrap();
     for (i, title, marker, meaning) in [
         (1, "Request flow", "c-sankey-link", "Matched"),
@@ -82,18 +107,27 @@ fn page_and_cli_share_existing_diagram_yaml() {
         assert!(html.contains(marker) && html.contains(meaning), "{title}");
         let index = i.to_string();
         let inline = ok(viz(&page, &["--component", &index, "--width", "40"]));
-        assert!(inline.contains(title) && inline.contains(meaning), "{inline}");
+        assert!(
+            inline.contains(title) && inline.contains(meaning),
+            "{inline}"
+        );
         let ascii = ok(viz(&page, &["--component", &index, "--ascii"]));
         assert!(ascii.is_ascii(), "{ascii}");
         let svg = ok(viz(&page, &["--component", &index, "--format", "svg"]));
-        assert!(svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#), "{svg}");
+        assert!(
+            svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#),
+            "{svg}"
+        );
         assert!(svg.contains(title) && svg.contains(meaning), "{svg}");
         assert!(!svg.contains("<figure") && !svg.contains("var(--"), "{svg}");
     }
     let old_selector = ok(viz(&page, &["--chart", "1"]));
     assert!(old_selector.contains("Existing chart") && !old_selector.contains("Request flow"));
     assert!(String::from_utf8_lossy(&viz(&page, &[]).stderr).contains("found 7 visual components"));
-    assert!(String::from_utf8_lossy(&viz(&page, &["--chart", "1", "--component", "1"]).stderr).contains("cannot be used with"));
+    assert!(
+        String::from_utf8_lossy(&viz(&page, &["--chart", "1", "--component", "1"]).stderr)
+            .contains("cannot be used with")
+    );
 }
 
 #[test]
@@ -105,11 +139,15 @@ fn diagrams_guard_cycles_and_escape_labels() {
     assert!(!fail.status.success() && fail.stdout.is_empty());
     assert!(String::from_utf8_lossy(&fail.stderr).contains("does not support cycles"));
 
-    fs::write(&file, r#"type: sankey
+    fs::write(
+        &file,
+        r#"type: sankey
 title: '<script>alert(1)</script>'
 flows:
   - {source: "\u001b[31m Input", target: "Output & test", value: 0.00125}
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let terminal = ok(viz(&file, &["--ascii"]));
     assert!(terminal.is_ascii() && !terminal.contains('\u{1b}'));
     assert!(terminal.contains("Input -> Output & test  0.00125"));

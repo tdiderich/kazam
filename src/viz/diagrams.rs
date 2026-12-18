@@ -1,7 +1,10 @@
 //! CLI adapters for existing visual components. Page rendering stays the source
 //! of truth for SVG diagrams; terminal diagrams favor readable relationships.
 
-use std::{collections::{HashMap, HashSet}, fmt::Write as _};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Write as _,
+};
 
 use anyhow::{Context, Result, bail};
 use unicode_width::UnicodeWidthChar;
@@ -25,7 +28,10 @@ pub(super) fn supports(kind: &str) -> bool {
 pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -> Result<String> {
     let (title, size, kind) = match c {
         Component::Sankey {
-            title, height, flows, ..
+            title,
+            height,
+            flows,
+            ..
         } => {
             if flows.iter().any(|flow| {
                 flow.source == flow.target
@@ -36,7 +42,12 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
             }
             (title, height, "Sankey")
         }
-        Component::Venn { title, sets, overlaps, .. } => {
+        Component::Venn {
+            title,
+            sets,
+            overlaps,
+            ..
+        } => {
             if sets.len() > 3 {
                 bail!("Venn diagrams support up to three sets");
             }
@@ -49,7 +60,9 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
                     || region.windows(2).any(|pair| pair[0] == pair[1])
                     || !regions.insert(region)
                 {
-                    bail!("Venn overlaps must identify a unique region of two or three distinct sets");
+                    bail!(
+                        "Venn overlaps must identify a unique region of two or three distinct sets"
+                    );
                 }
             }
             (title, &None, "Venn")
@@ -67,11 +80,27 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
         Component::Sankey { flows, .. } => flows.len(),
         Component::Venn { sets, overlaps, .. } => sets.len() + overlaps.len(),
         Component::OrgChart { people, .. } => count_people(people)?,
-        Component::Architecture { nodes, connections, .. } => nodes.len() + connections.len(),
-        Component::Graph { nodes, edges, groups, .. } => nodes.len() + edges.len() + groups.len(),
-        Component::Pipeline { stages, inputs, outputs, context, .. } => {
+        Component::Architecture {
+            nodes, connections, ..
+        } => nodes.len() + connections.len(),
+        Component::Graph {
+            nodes,
+            edges,
+            groups,
+            ..
+        } => nodes.len() + edges.len() + groups.len(),
+        Component::Pipeline {
+            stages,
+            inputs,
+            outputs,
+            context,
+            ..
+        } => {
             stages.iter().map(|s| s.capabilities.len()).sum::<usize>()
-                + stages.len() + inputs.len() + outputs.len() + context.len()
+                + stages.len()
+                + inputs.len()
+                + outputs.len()
+                + context.len()
         }
         _ => unreachable!(),
     };
@@ -82,15 +111,24 @@ pub(super) fn render(c: &Component, format: Format, width: usize, ascii: bool) -
         Component::Sankey { flows, .. } => {
             reject_cycles(flows.iter().map(|f| (f.source.as_str(), f.target.as_str())))?;
         }
-        Component::Architecture { nodes, connections, .. } => {
+        Component::Architecture {
+            nodes, connections, ..
+        } => {
             let ids: HashSet<_> = nodes.iter().map(|n| n.id.as_str()).collect();
-            if ids.len() != nodes.len() || connections.iter().any(|c| !ids.contains(c.from.as_str()) || !ids.contains(c.to.as_str())) {
+            if ids.len() != nodes.len()
+                || connections
+                    .iter()
+                    .any(|c| !ids.contains(c.from.as_str()) || !ids.contains(c.to.as_str()))
+            {
                 bail!("architecture needs unique node identifiers and known connection endpoints");
             }
             reject_cycles(connections.iter().map(|e| (e.from.as_str(), e.to.as_str())))?;
         }
         Component::Graph { nodes, .. } => {
-            if nodes.iter().any(|n| n.row.is_some_and(|i| i >= LIMIT as u32) || n.column.is_some_and(|i| i >= LIMIT as u32)) {
+            if nodes.iter().any(|n| {
+                n.row.is_some_and(|i| i >= LIMIT as u32)
+                    || n.column.is_some_and(|i| i >= LIMIT as u32)
+            }) {
                 bail!("graph row and column indexes must be smaller than {LIMIT}");
             }
         }
@@ -119,7 +157,11 @@ fn reject_cycles<'a>(edges: impl Iterator<Item = (&'a str, &'a str)>) -> Result<
         *indegree.entry(to).or_default() += 1;
         links.entry(from).or_default().push(to);
     }
-    let mut ready: Vec<_> = indegree.iter().filter(|(_, degree)| **degree == 0).map(|(&id, _)| id).collect();
+    let mut ready: Vec<_> = indegree
+        .iter()
+        .filter(|(_, degree)| **degree == 0)
+        .map(|(&id, _)| id)
+        .collect();
     let mut seen = 0;
     while let Some(id) = ready.pop() {
         seen += 1;
@@ -134,7 +176,9 @@ fn reject_cycles<'a>(edges: impl Iterator<Item = (&'a str, &'a str)>) -> Result<
         }
     }
     if seen != indegree.len() {
-        bail!("layout does not support cycles in this diagram; use type: graph for a general graph");
+        bail!(
+            "layout does not support cycles in this diagram; use type: graph for a general graph"
+        );
     }
     Ok(())
 }
@@ -179,7 +223,11 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
         Component::Sankey { flows, .. } => {
             let max = flows.iter().map(|f| f.value).fold(0.0_f64, f64::max);
             for flow in flows {
-                line(&mut out, &format!("{} {arrow} {}  {}", flow.source, flow.target, flow.value), width);
+                line(
+                    &mut out,
+                    &format!("{} {arrow} {}  {}", flow.source, flow.target, flow.value),
+                    width,
+                );
                 if flow.value > 0.0 {
                     let size = ((flow.value / max * (width - 2) as f64).round() as usize).max(1);
                     let bar = if ascii { "#" } else { "█" };
@@ -190,12 +238,25 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
         Component::Venn { sets, overlaps, .. } => {
             venn_regions(&mut out, sets, width, ascii);
             for (i, set) in sets.iter().enumerate() {
-                line(&mut out, &format!("{}  {}", char::from(b'A' + i as u8), set.label), width);
+                line(
+                    &mut out,
+                    &format!("{}  {}", char::from(b'A' + i as u8), set.label),
+                    width,
+                );
             }
             let meet = if ascii { " & " } else { " ∩ " };
             for overlap in overlaps {
-                let indices = overlap.sets.iter().map(|&i| char::from(b'A' + i as u8).to_string()).collect::<Vec<_>>().join(meet);
-                let label = overlap.label.as_deref().filter(|s| !s.is_empty()).unwrap_or("overlap");
+                let indices = overlap
+                    .sets
+                    .iter()
+                    .map(|&i| char::from(b'A' + i as u8).to_string())
+                    .collect::<Vec<_>>()
+                    .join(meet);
+                let label = overlap
+                    .label
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("overlap");
                 line(&mut out, &format!("{indices}: {label}"), width);
             }
         }
@@ -204,19 +265,33 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
                 org_terminal(&mut out, p, &[], None, width, ascii);
             }
         }
-        Component::Architecture { nodes, connections, .. } => {
+        Component::Architecture {
+            nodes, connections, ..
+        } => {
             for edge in connections {
-                let from = nodes.iter().find(|n| n.id == edge.from).map_or(edge.from.as_str(), |n| &n.label);
-                let to = nodes.iter().find(|n| n.id == edge.to).map_or(edge.to.as_str(), |n| &n.label);
+                let from = nodes
+                    .iter()
+                    .find(|n| n.id == edge.from)
+                    .map_or(edge.from.as_str(), |n| &n.label);
+                let to = nodes
+                    .iter()
+                    .find(|n| n.id == edge.to)
+                    .map_or(edge.to.as_str(), |n| &n.label);
                 edge_line(&mut out, from, to, edge.label.as_deref(), arrow, width);
             }
             for n in nodes {
-                if n.detail.is_some() || !connections.iter().any(|e| e.from == n.id || e.to == n.id) {
+                if n.detail.is_some() || !connections.iter().any(|e| e.from == n.id || e.to == n.id)
+                {
                     node_line(&mut out, &n.label, n.detail.as_deref(), width);
                 }
             }
         }
-        Component::Graph { nodes, edges, groups, .. } => {
+        Component::Graph {
+            nodes,
+            edges,
+            groups,
+            ..
+        } => {
             let label = |endpoint: &str| -> String {
                 if let Some(n) = nodes.iter().find(|n| n.id == endpoint) {
                     return n.label.clone();
@@ -229,28 +304,57 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
                 endpoint.to_string()
             };
             for edge in edges {
-                edge_line(&mut out, &label(&edge.from), &label(&edge.to), edge.label.as_deref(), arrow, width);
+                edge_line(
+                    &mut out,
+                    &label(&edge.from),
+                    &label(&edge.to),
+                    edge.label.as_deref(),
+                    arrow,
+                    width,
+                );
             }
             for group in groups {
                 let name = group.label.as_deref().unwrap_or(&group.id);
                 let parent = group.parent.as_deref().map(|p| {
-                    groups.iter().find(|g| g.id == p).and_then(|g| g.label.as_deref()).unwrap_or(p)
+                    groups
+                        .iter()
+                        .find(|g| g.id == p)
+                        .and_then(|g| g.label.as_deref())
+                        .unwrap_or(p)
                 });
-                let header = parent.map_or_else(|| format!("[{name}]"), |p| format!("[{p} / {name}]"));
+                let header =
+                    parent.map_or_else(|| format!("[{name}]"), |p| format!("[{p} / {name}]"));
                 line(&mut out, &header, width);
-                for n in nodes.iter().filter(|n| n.group.as_deref() == Some(&group.id)) {
+                for n in nodes
+                    .iter()
+                    .filter(|n| n.group.as_deref() == Some(&group.id))
+                {
                     node_line(&mut out, &n.label, n.detail.as_deref(), width);
                 }
             }
-            for n in nodes.iter().filter(|n| !groups.iter().any(|g| n.group.as_deref() == Some(&g.id))) {
-                if n.detail.is_some() || !edges.iter().any(|e| {
-                    [&e.from, &e.to].iter().any(|s| s.as_str() == n.id || s.split_once(':').is_some_and(|(id, _)| id == n.id))
-                }) {
+            for n in nodes
+                .iter()
+                .filter(|n| !groups.iter().any(|g| n.group.as_deref() == Some(&g.id)))
+            {
+                if n.detail.is_some()
+                    || !edges.iter().any(|e| {
+                        [&e.from, &e.to].iter().any(|s| {
+                            s.as_str() == n.id
+                                || s.split_once(':').is_some_and(|(id, _)| id == n.id)
+                        })
+                    })
+                {
                     node_line(&mut out, &n.label, n.detail.as_deref(), width);
                 }
             }
         }
-        Component::Pipeline { inputs, stages, outputs, context, .. } => {
+        Component::Pipeline {
+            inputs,
+            stages,
+            outputs,
+            context,
+            ..
+        } => {
             let items = |out: &mut String, name: &str, entries: &[PipelineItem]| {
                 if !entries.is_empty() {
                     line(out, name, width);
@@ -264,7 +368,10 @@ fn terminal(c: &Component, name: &str, width: usize, ascii: bool) -> String {
                 line(&mut out, if ascii { "  v" } else { "  ↓" }, width);
                 node_line(&mut out, &stage.label, stage.detail.as_deref(), width);
                 for capability in &stage.capabilities {
-                    let label = capability.detail.as_ref().map_or_else(|| capability.label.clone(), |d| format!("{}: {d}", capability.label));
+                    let label = capability.detail.as_ref().map_or_else(
+                        || capability.label.clone(),
+                        |d| format!("{}: {d}", capability.label),
+                    );
                     line(&mut out, &format!("  {connector} {label}"), width);
                 }
             }
@@ -284,7 +391,14 @@ fn node_line(out: &mut String, label: &str, detail: Option<&str>, width: usize) 
     line(out, &s, width);
 }
 
-fn edge_line(out: &mut String, from: &str, to: &str, label: Option<&str>, arrow: &str, width: usize) {
+fn edge_line(
+    out: &mut String,
+    from: &str,
+    to: &str,
+    label: Option<&str>,
+    arrow: &str,
+    width: usize,
+) {
     let s = label.filter(|l| !l.is_empty()).map_or_else(
         || format!("[{from}] {arrow} [{to}]"),
         |l| format!("[{from}] -({l}){arrow} [{to}]"),
@@ -293,10 +407,18 @@ fn edge_line(out: &mut String, from: &str, to: &str, label: Option<&str>, arrow:
 }
 
 fn org_terminal(
-    out: &mut String, person: &OrgPerson, ancestors_last: &[bool],
-    parent: Option<(&str, bool)>, width: usize, ascii: bool,
+    out: &mut String,
+    person: &OrgPerson,
+    ancestors_last: &[bool],
+    parent: Option<(&str, bool)>,
+    width: usize,
+    ascii: bool,
 ) {
-    let (pipe, elbow, branch) = if ascii { ("|  ", "\\- ", "+- ") } else { ("│  ", "└─ ", "├─ ") };
+    let (pipe, elbow, branch) = if ascii {
+        ("|  ", "\\- ", "+- ")
+    } else {
+        ("│  ", "└─ ", "├─ ")
+    };
     let mut prefix = String::new();
     if let Some((parent_name, last)) = parent {
         if (ancestors_last.len() + 1) * 3 > width / 2 {
@@ -309,16 +431,35 @@ fn org_terminal(
             prefix.push_str(if last { elbow } else { branch });
         }
     }
-    let tag = person.tags.iter().map(|t| t.label.as_str()).collect::<Vec<_>>().join(", ");
-    let title = person.title.as_ref().map_or(String::new(), |t| format!(": {t}"));
-    let tag = if tag.is_empty() { tag } else { format!(" [{tag}]") };
+    let tag = person
+        .tags
+        .iter()
+        .map(|t| t.label.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let title = person
+        .title
+        .as_ref()
+        .map_or(String::new(), |t| format!(": {t}"));
+    let tag = if tag.is_empty() {
+        tag
+    } else {
+        format!(" [{tag}]")
+    };
     line(out, &format!("{prefix}{}{title}{tag}", person.name), width);
     let mut next = ancestors_last.to_vec();
     if let Some((_, last)) = parent {
         next.push(last);
     }
     for (i, child) in person.reports.iter().enumerate() {
-        org_terminal(out, child, &next, Some((&person.name, i + 1 == person.reports.len())), width, ascii);
+        org_terminal(
+            out,
+            child,
+            &next,
+            Some((&person.name, i + 1 == person.reports.len())),
+            width,
+            ascii,
+        );
     }
 }
 
@@ -330,7 +471,11 @@ fn venn_regions(out: &mut String, sets: &[VennSet], width: usize, ascii: bool) {
     };
     let height = if sets.len() == 3 { 11 } else { 8 };
     let columns = width.min(32);
-    let symbols = if ascii { [' ', 'A', 'B', '+', 'C', '*', '=', '@'] } else { [' ', '░', '▒', '▓', '▧', '▨', '▩', '█'] };
+    let symbols = if ascii {
+        [' ', 'A', 'B', '+', 'C', '*', '=', '@']
+    } else {
+        [' ', '░', '▒', '▓', '▧', '▨', '▩', '█']
+    };
     for y in 0..height {
         let mut row = String::new();
         for x in 0..columns {
@@ -349,10 +494,25 @@ fn venn_regions(out: &mut String, sets: &[VennSet], width: usize, ascii: bool) {
     if sets.len() == 1 {
         line(out, &format!("{} A", symbols[1]), width);
     } else if sets.len() == 2 {
-        line(out, &format!("{} A   {} B   {} AB", symbols[1], symbols[2], symbols[3]), width);
+        line(
+            out,
+            &format!("{} A   {} B   {} AB", symbols[1], symbols[2], symbols[3]),
+            width,
+        );
     } else {
-        line(out, &format!("{} A   {} B   {} C   {} AB", symbols[1], symbols[2], symbols[4], symbols[3]), width);
-        line(out, &format!("{} AC  {} BC  {} ABC", symbols[5], symbols[6], symbols[7]), width);
+        line(
+            out,
+            &format!(
+                "{} A   {} B   {} C   {} AB",
+                symbols[1], symbols[2], symbols[4], symbols[3]
+            ),
+            width,
+        );
+        line(
+            out,
+            &format!("{} AC  {} BC  {} ABC", symbols[5], symbols[6], symbols[7]),
+            width,
+        );
     }
 }
 
@@ -360,47 +520,102 @@ fn venn_regions(out: &mut String, sets: &[VennSet], width: usize, ascii: bool) {
 /// copy arbitrary SVG/HTML from the source YAML into an exported document.
 fn svg(c: &Component, name: &str) -> Result<String> {
     let rendered = match c {
-        Component::Sankey { title, height, flows, colors, palette, .. } => {
-            charts::with_palette(*palette, || charts::render_sankey(title, *height, flows, colors))
-        }
+        Component::Sankey {
+            title,
+            height,
+            flows,
+            colors,
+            palette,
+            ..
+        } => charts::with_palette(*palette, || {
+            charts::render_sankey(title, *height, flows, colors)
+        }),
         Component::Venn { sets, overlaps, .. } => {
             if sets.is_empty() {
-                return Ok(wrap_svg(name, 640.0, 70.0, r#"<text x="20" y="40">No data</text>"#));
+                return Ok(wrap_svg(
+                    name,
+                    640.0,
+                    70.0,
+                    r#"<text x="20" y="40">No data</text>"#,
+                ));
             }
             components::venn(sets, overlaps, Some(name), VennView::Venn)
         }
         Component::OrgChart { people, .. } => return Ok(org_svg(name, people)),
-        Component::Architecture { title, height, direction, nodes, connections, .. } => {
-            charts::render_architecture(title, *height, *direction, nodes, connections)
-        }
-        Component::Graph { title, height, direction, nodes, edges, groups, row_labels, .. } => {
-            charts::render_graph(title, *height, *direction, nodes, edges, groups, row_labels)
-        }
-        Component::Pipeline { title, height, inputs, stages, outputs, context, .. } => {
-            charts::render_pipeline(title, *height, inputs, stages, outputs, context)
-        }
+        Component::Architecture {
+            title,
+            height,
+            direction,
+            nodes,
+            connections,
+            ..
+        } => charts::render_architecture(title, *height, *direction, nodes, connections),
+        Component::Graph {
+            title,
+            height,
+            direction,
+            nodes,
+            edges,
+            groups,
+            row_labels,
+            ..
+        } => charts::render_graph(title, *height, *direction, nodes, edges, groups, row_labels),
+        Component::Pipeline {
+            title,
+            height,
+            inputs,
+            stages,
+            outputs,
+            context,
+            ..
+        } => charts::render_pipeline(title, *height, inputs, stages, outputs, context),
         _ => unreachable!(),
     };
-    let start = rendered.html.find(if matches!(c, Component::Venn { .. }) { "<svg class=\"c-venn-svg\"" } else { "<svg viewBox=" }).context("diagram did not produce an SVG plot")?;
+    let start = rendered
+        .html
+        .find(if matches!(c, Component::Venn { .. }) {
+            "<svg class=\"c-venn-svg\""
+        } else {
+            "<svg viewBox="
+        })
+        .context("diagram did not produce an SVG plot")?;
     let plot = &rendered.html[start..];
-    let end_tag = plot.find("</svg>").context("diagram has an incomplete SVG plot")?;
-    let open_end = plot.find('>').context("diagram has an incomplete SVG header")?;
+    let end_tag = plot
+        .find("</svg>")
+        .context("diagram has an incomplete SVG plot")?;
+    let open_end = plot
+        .find('>')
+        .context("diagram has an incomplete SVG header")?;
     let opening = &plot[..open_end];
-    let vb = opening.split_once("viewBox=\"").and_then(|(_, tail)| tail.split_once('"')).map(|(v, _)| v).context("diagram SVG has no view box")?;
-    let bounds = vb.split_ascii_whitespace().map(str::parse::<f64>).collect::<Result<Vec<_>, _>>()?;
-    let [_, _, width, height] = bounds.as_slice() else { bail!("diagram SVG has an invalid view box") };
+    let vb = opening
+        .split_once("viewBox=\"")
+        .and_then(|(_, tail)| tail.split_once('"'))
+        .map(|(v, _)| v)
+        .context("diagram SVG has no view box")?;
+    let bounds = vb
+        .split_ascii_whitespace()
+        .map(str::parse::<f64>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let [_, _, width, height] = bounds.as_slice() else {
+        bail!("diagram SVG has an invalid view box")
+    };
     if !width.is_finite() || !height.is_finite() || *width <= 0.0 || *height <= 0.0 {
         bail!("diagram SVG has invalid dimensions");
     }
     let inner = &plot[open_end + 1..end_tag];
     let inner = standalone_colors(inner);
     let description = if let Component::Sankey { flows, .. } = c {
-        let labels: Vec<_> = flows.iter().map(|f| format!("{} → {}: {}", clean(&f.source), clean(&f.target), f.value)).collect();
+        let labels: Vec<_> = flows
+            .iter()
+            .map(|f| format!("{} → {}: {}", clean(&f.source), clean(&f.target), f.value))
+            .collect();
         format!("<desc>{}</desc>", esc(&labels.join("\n")))
     } else {
         String::new()
     };
-    let nested = format!(r#"<svg x="0" y="44" width="{width}" height="{height}" viewBox="{vb}">{description}{inner}</svg>"#);
+    let nested = format!(
+        r#"<svg x="0" y="44" width="{width}" height="{height}" viewBox="{vb}">{description}{inner}</svg>"#
+    );
     Ok(wrap_svg(name, *width, height + 44.0, &nested))
 }
 
@@ -476,28 +691,52 @@ fn org_svg(name: &str, people: &[OrgPerson]) -> String {
     let mut row = 0;
     let mut width = 660.0_f64;
     fn visit(
-        out: &mut String, p: &OrgPerson, row: &mut u32, depth: u32,
-        parent: Option<(u32, u32)>, width: &mut f64,
+        out: &mut String,
+        p: &OrgPerson,
+        row: &mut u32,
+        depth: u32,
+        parent: Option<(u32, u32)>,
+        width: &mut f64,
     ) {
         let x = 18 + depth * 20;
         let y = 60 + *row * 42;
         *row += 1;
         let label = clean(&p.name);
-        let detail = p.title.iter().map(String::as_str).chain(p.tags.iter().map(|t| t.label.as_str())).map(clean).collect::<Vec<_>>().join(" · ");
+        let detail = p
+            .title
+            .iter()
+            .map(String::as_str)
+            .chain(p.tags.iter().map(|t| t.label.as_str()))
+            .map(clean)
+            .collect::<Vec<_>>()
+            .join(" · ");
         let widest = label.chars().count().max(detail.chars().count()) as f64;
         let card_w = (widest.mul_add(8.5, 24.0)).max(180.0);
         *width = width.max(f64::from(x) + card_w + 18.0);
         if let Some((px, py)) = parent {
             let track = x - 7;
             let mid = y + 17;
-            let _ = write!(out, r##"<path d="M {px} {py} H {track} V {mid} H {x}" fill="none" stroke="#94a3b8" stroke-width="1.5"/>"##);
+            let _ = write!(
+                out,
+                r##"<path d="M {px} {py} H {track} V {mid} H {x}" fill="none" stroke="#94a3b8" stroke-width="1.5"/>"##
+            );
         }
         let color = p.color.hex();
         let label = esc(&label);
         let detail = esc(&detail);
-        let _ = write!(out, r##"<rect x="{x}" y="{y}" width="{card_w}" height="34" rx="5" fill="#f8fafc" stroke="#cbd5e1"/><rect x="{x}" y="{y}" width="4" height="34" rx="2" fill="{color}"/><text x="{}" y="{}" font-weight="600">{label}</text>"##, x + 11, y + if detail.is_empty() { 22 } else { 14 });
+        let _ = write!(
+            out,
+            r##"<rect x="{x}" y="{y}" width="{card_w}" height="34" rx="5" fill="#f8fafc" stroke="#cbd5e1"/><rect x="{x}" y="{y}" width="4" height="34" rx="2" fill="{color}"/><text x="{}" y="{}" font-weight="600">{label}</text>"##,
+            x + 11,
+            y + if detail.is_empty() { 22 } else { 14 }
+        );
         if !detail.is_empty() {
-            let _ = write!(out, r#"<text x="{}" y="{}" class="c-arch-node-detail">{detail}</text>"#, x + 11, y + 28);
+            let _ = write!(
+                out,
+                r#"<text x="{}" y="{}" class="c-arch-node-detail">{detail}</text>"#,
+                x + 11,
+                y + 28
+            );
         }
         for report in &p.reports {
             visit(out, report, row, depth + 1, Some((x + 9, y + 34)), width);
