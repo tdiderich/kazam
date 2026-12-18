@@ -20,6 +20,7 @@ pub enum TokKind {
     RBracket,
     Colon,
     Comma,
+    Pipe,
     Arrow,
 }
 
@@ -36,11 +37,11 @@ pub struct LexError {
 }
 
 fn is_ident_start(c: char) -> bool {
-    c.is_alphabetic() || c == '_'
+    c.is_alphabetic() || c == '_' || c == '*'
 }
 
 fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '.' || c == '-'
+    c.is_alphanumeric() || c == '_' || c == '.' || c == '-' || c == '*'
 }
 
 /// `spec`, `FETCH_CALENDAR`, `GoogleCalendar.get`, `technical-success-hub`,
@@ -88,8 +89,11 @@ fn one_token(input: &mut &str) -> ModalResult<TokKind> {
         literal(")").value(TokKind::RParen),
         literal("[").value(TokKind::LBracket),
         literal("]").value(TokKind::RBracket),
-        literal(":").value(TokKind::Colon),
-        literal(",").value(TokKind::Comma),
+        alt((
+            literal(":").value(TokKind::Colon),
+            literal(",").value(TokKind::Comma),
+            literal("|").value(TokKind::Pipe),
+        )),
     ));
     alt((
         punct,
@@ -244,5 +248,21 @@ mod tests {
         assert_eq!(line_col(src, 0), (1, 1));
         assert_eq!(line_col(src, 2), (2, 1));
         assert_eq!(line_col(src, 7), (3, 3));
+    }
+
+    #[test]
+    fn lexes_star_in_names_and_pipe_between_them() {
+        let toks = tokenize("requires: a__*x*__b | c*").unwrap();
+        let kinds: Vec<_> = toks.iter().map(|t| t.kind.clone()).collect();
+        assert_eq!(
+            kinds,
+            vec![
+                TokKind::Ident("requires".into()),
+                TokKind::Colon,
+                TokKind::Ident("a__*x*__b".into()),
+                TokKind::Pipe,
+                TokKind::Ident("c*".into()),
+            ]
+        );
     }
 }

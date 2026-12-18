@@ -300,7 +300,7 @@ fn parse_spec(cur: &mut Cursor) -> Result<Parsed, ParseError> {
     let requires = if matches!(cur.peek(), Some(TokKind::Ident(s)) if s == "requires") {
         cur.expect_kw("requires")?;
         cur.expect_punct(&TokKind::Colon, "':'")?;
-        parse_dotted_name_list(cur)?
+        parse_requires_list(cur)?
     } else {
         Vec::new()
     };
@@ -405,6 +405,29 @@ fn parse_dotted_name_list(cur: &mut Cursor) -> Result<Vec<String>, ParseError> {
         break;
     }
     Ok(names)
+}
+
+/// The `requires:` line: comma-separated entries, each one tool name or
+/// several alternatives joined by `|` (`a | b`: any one of them satisfies
+/// the entry). A name may contain `*`. An entry keeps its alternatives as
+/// one string, `a | b`, so `requires` stays a flat `Vec<String>`; see
+/// `tools.rs` for what the string means.
+fn parse_requires_list(cur: &mut Cursor) -> Result<Vec<String>, ParseError> {
+    let mut entries = Vec::new();
+    loop {
+        let mut alts = vec![cur.expect_ident()?];
+        while cur.at_punct(&TokKind::Pipe) {
+            cur.advance();
+            alts.push(cur.expect_ident()?);
+        }
+        entries.push(alts.join(" | "));
+        if cur.at_punct(&TokKind::Comma) {
+            cur.advance();
+            continue;
+        }
+        break;
+    }
+    Ok(entries)
 }
 
 fn parse_param_list(cur: &mut Cursor) -> Result<Vec<TypedParam>, ParseError> {
@@ -1201,5 +1224,28 @@ mod model_tests {
         let ok = parse_fragment("system x { store y } tool T reads x.y, x").unwrap();
         assert_eq!(ok.objects, vec!["x", "x.y"]);
         assert_eq!(ok.tool_effects.len(), 2);
+    }
+
+    #[test]
+    fn requires_line_takes_alternatives_and_globs() {
+        let src = r#"
+        spec Foo {
+          in: x: str
+          out: y: bool
+          requires: Bash, mcp__*linear*__list_issues | mcp__*linear*__ListIssues, Slack.send
+          flow {
+            state A -> call(Bash, "ls") -> TERMINATE("done")
+          }
+        }
+        "#;
+        let parsed = parse(src).expect("alternatives should parse");
+        assert_eq!(
+            parsed.spec.requires,
+            vec![
+                "Bash",
+                "mcp__*linear*__list_issues | mcp__*linear*__ListIssues",
+                "Slack.send"
+            ]
+        );
     }
 }
