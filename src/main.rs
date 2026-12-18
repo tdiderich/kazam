@@ -10,7 +10,6 @@ mod audit;
 mod board;
 mod build;
 mod cli_reference;
-mod connect;
 mod ctx;
 mod dev;
 mod export;
@@ -174,14 +173,6 @@ enum Command {
     Wish {
         #[command(subcommand)]
         command: WishCommand,
-    },
-    /// Deprecated: run legacy .map.yaml recipes that pull and transform data from vendor APIs
-    Connect {
-        #[command(subcommand)]
-        command: connect::ConnectCommand,
-        /// Project directory (default: current directory)
-        #[arg(short, long, default_value = ".", global = true)]
-        dir: PathBuf,
     },
     /// Manage the work graph - tasks, dependencies, activity log.
     Track {
@@ -628,7 +619,6 @@ fn main() -> Result<()> {
             WishCommand::List { json } => wish::list(json),
             WishCommand::Init { name, dir, force } => wish::init(&name, dir, force),
         },
-        Command::Connect { command, dir } => connect::run(command, &dir),
         Command::Track { command, dir } => track::run(command, &dir),
         Command::Ctx { command, dir } => ctx::run(command, &dir),
         Command::Save {
