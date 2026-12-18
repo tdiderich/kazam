@@ -7,6 +7,7 @@ use super::ast::{
     AglSpec, ArgRef, BranchBlock, EffectKind, InvariantRule, StateAction, StateNode,
     TransitionTarget,
 };
+use super::tools;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -123,8 +124,7 @@ fn check_tool_dependencies(
         return;
     }
 
-    let declared: HashSet<String> = spec.requires.iter().map(|s| s.to_lowercase()).collect();
-    let mut used: HashSet<String> = HashSet::new();
+    let mut used = vec![false; spec.requires.len()];
 
     for state in &spec.flow {
         let function = match &state.action {
@@ -132,9 +132,14 @@ fn check_tool_dependencies(
             StateAction::Map { function, .. } => function,
             _ => continue,
         };
-        let lower = function.to_lowercase();
-        used.insert(lower.clone());
-        if !declared.contains(&lower) {
+        let mut declared = false;
+        for (i, entry) in spec.requires.iter().enumerate() {
+            if tools::entry_matches(entry, function) {
+                used[i] = true;
+                declared = true;
+            }
+        }
+        if !declared {
             diags.push(
                 Diagnostic::warning(
                     "undeclared-tool-dependency",
@@ -149,8 +154,8 @@ fn check_tool_dependencies(
         }
     }
 
-    for tool in &spec.requires {
-        if !used.contains(&tool.to_lowercase()) {
+    for (i, tool) in spec.requires.iter().enumerate() {
+        if !used[i] {
             diags.push(Diagnostic::warning(
                 "unused-tool-dependency",
                 format!("'{tool}' is listed in requires: but no state in the flow calls it"),
@@ -206,7 +211,12 @@ pub fn check_tool_bindings(
             StateAction::Map { function, .. } => function,
             _ => continue,
         };
-        if !normalized.contains(&function.to_lowercase()) {
+        let known = if function.contains('*') {
+            normalized.iter().any(|m| tools::glob_match(function, m))
+        } else {
+            normalized.contains(&function.to_lowercase())
+        };
+        if !known {
             diags.push(
                 Diagnostic::warning(
                     "undefined-tool-binding",

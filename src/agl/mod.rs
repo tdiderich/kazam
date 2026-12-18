@@ -9,6 +9,7 @@ pub mod lexer;
 pub mod parser;
 pub mod resolver;
 pub mod skill;
+pub mod tools;
 pub mod validator;
 
 use anyhow::{bail, Context, Result};

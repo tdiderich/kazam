@@ -13,6 +13,7 @@ use super::ast::{
     AglSpec, ArgRef, DataType, EffectKind, InvariantRule, StateAction, StateNode, TransitionTarget,
     TypedParam,
 };
+use super::tools;
 use super::validator::effective_effects;
 
 fn render_arg(arg: &ArgRef) -> String {
@@ -170,7 +171,10 @@ pub fn render_agent_file(spec: &AglSpec, templates: &[(String, String)]) -> Stri
     let body = render_body(spec, templates);
     let mut out = format!("---\nname: {name}\ndescription: \"{description}\"\n");
     if !spec.requires.is_empty() {
-        out.push_str(&format!("tools: {}\n", spec.requires.join(", ")));
+        out.push_str(&format!(
+            "tools: {}\n",
+            tools::expand(&spec.requires).join(", ")
+        ));
     }
     out.push_str(&format!("model: sonnet\n---\n\n{PRIMER}\n\n{body}"));
     out
@@ -242,7 +246,10 @@ fn render_claude(spec: &AglSpec, body: &str) -> String {
     let description = resolved_description(spec, &name).replace('"', "\\\"");
     let mut out = format!("---\nname: {name}\ndescription: \"{description}\"\n");
     if !spec.requires.is_empty() {
-        out.push_str(&format!("allowed-tools: {}\n", spec.requires.join(", ")));
+        out.push_str(&format!(
+            "allowed-tools: {}\n",
+            tools::expand(&spec.requires).join(", ")
+        ));
     }
     out.push_str(&format!("---\n\n{PRIMER}\n\n{body}"));
     out
@@ -263,8 +270,22 @@ fn render_preflight(spec: &AglSpec) -> String {
          available in your current session/toolset. If any are missing, stop immediately - do \
          not execute any state - and report exactly which tools are missing.\n\n",
     );
+    if spec.requires.iter().any(|t| tools::is_pattern(t)) {
+        out.push_str(
+            "A line that reads `one of:` is met by any one of its names. In a name, `*` \
+             matches any characters and case is ignored: MCP tool names differ by install \
+             (the server prefix, and `list_issues` against `ListIssues`). A tool that isn't \
+             in your tool list may be deferred: load its schema with ToolSearch before \
+             calling it missing.\n\n",
+        );
+    }
     for tool in &spec.requires {
-        out.push_str(&format!("- {tool}\n"));
+        let alts = tools::alternatives(tool);
+        if alts.len() > 1 {
+            out.push_str(&format!("- one of: {}\n", alts.join(" | ")));
+        } else {
+            out.push_str(&format!("- {tool}\n"));
+        }
     }
     out
 }
@@ -1145,6 +1166,40 @@ mod tests {
         assert!(doc.contains("subagent_type: \"meeting-prep\""));
         assert!(!doc.contains("## Flow"));
         assert!(!doc.contains("```agl"));
+    }
+
+    const SAMPLE_WITH_PATTERNS: &str = r#"
+    spec Foo {
+      in: x: str
+      out: y: bool
+      requires: Bash, mcp__*linear*__list_issues | mcp__*linear*__ListIssues
+      flow {
+        state A -> call(mcp__*linear*__list_issues, q) -> next
+        state B -> call(Bash, "ls") -> TERMINATE("done")
+      }
+    }
+    "#;
+
+    #[test]
+    fn pattern_requires_expand_in_allowed_tools_and_read_one_of_in_preflight() {
+        let parsed = parse(SAMPLE_WITH_PATTERNS).unwrap();
+        let doc = render_claude(&parsed.spec, "body");
+        assert!(doc.contains(
+            "allowed-tools: Bash, mcp__*linear*__list_issues, mcp__*linear*__ListIssues\n"
+        ));
+        let pre = render_preflight(&parsed.spec);
+        assert!(pre.contains("- Bash\n"));
+        assert!(pre.contains("- one of: mcp__*linear*__list_issues | mcp__*linear*__ListIssues\n"));
+        assert!(pre.contains("`*` matches any characters"));
+        // round trip: the rendered source parses back to the same requires
+        let again = parse(&render_agl_source(&parsed.spec)).unwrap();
+        assert_eq!(again.spec.requires, parsed.spec.requires);
+    }
+
+    #[test]
+    fn plain_requires_preflight_has_no_pattern_note() {
+        let parsed = parse(SAMPLE_WITH_REQUIRES).unwrap();
+        assert!(!render_preflight(&parsed.spec).contains("one of:"));
     }
 }
 

@@ -134,6 +134,15 @@ Grammar beyond what's in `PRODUCT.md`/`README.md`:
   a preflight instruction: confirm every tool is available before executing
   any state, abort immediately if one is missing, rather than discovering
   the gap mid-graph after other states already ran.
+  An entry can list alternatives with `|` and use `*` in a name:
+  `requires: mcp__*linear*__list_issues | mcp__*linear*__ListIssues`. Any
+  one alternative satisfies the entry, `*` matches any run of characters,
+  and case is ignored, because MCP tool names change with the plugin
+  version and the server prefix. A `call()` matches an entry when it names
+  one of its alternatives or a concrete tool one of them matches.
+  `allowed-tools:` and a subagent's `tools:` list the alternatives one by
+  one (globs as written); preflight says "one of". Names with neither `|`
+  nor `*` behave exactly as before.
 - `cache NAME { field: type, ... }`, zero or more, after `requires:`/
   `skill:`, in a spec and/or a fragment it imports. Two blocks landing on
   the same name with different fields is a hard error. `kazam agl skill`

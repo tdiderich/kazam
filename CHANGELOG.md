@@ -4,6 +4,13 @@ All notable changes to kazam are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versioning
 follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.0] - 2026-12-18
+
+### Added
+- AGL `requires:` entries take alternatives and globs: `requires: mcp__*linear*__list_issues | mcp__*linear*__ListIssues`. `|` means any one of them satisfies the entry, `*` matches any run of characters, case is ignored. MCP tool names change with the plugin version (`list_issues` against `ListIssues`) and with the server prefix (`mcp__plugin_linear_linear__`, `mcp__claude_ai_Linear__`), so a spec can keep a hard preflight check without pinning one spelling. `kazam agl validate` matches each `call()`/`map()` against the patterns for `undeclared-tool-dependency` and `unused-tool-dependency`; compiled skills list alternatives one by one in `allowed-tools:` and a subagent's `tools:`, and preflight reads "one of".
+
+Specs with no `|` or `*` in `requires:` compile to the same output as before.
+
 ## [1.33.0] - 2026-12-17
 
 ### Added
