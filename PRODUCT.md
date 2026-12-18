@@ -1,8 +1,7 @@
 # Historical Kazam and Curata product plan
 
 > **Archived plan.** This describes an earlier proposed product, not the
-> current [Curata app](https://curata.ai). Curata now makes shareable tools for
-> everyday life. See the [Kazam README](README.md) for current Kazam capabilities
+> current setup. See the [Kazam README](README.md) for current capabilities
 > and setup.
 
 ## Model

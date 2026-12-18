@@ -334,12 +334,12 @@ Pages without the marker are refused (`--force` overrides), and pages with unfil
 
 Pack pages use the same YAML page format that Kazam builds locally.
 
-## Curata
+## Open-source Curata
 
-[Curata](https://curata.ai) is a separate app for making and sharing little
-tools for everyday life, like checklists, meal planners, and potluck sign-ups.
-It isn’t the hosted version of Kazam. For Kazam’s own page, annotation, and
-MCP workflows, use the CLI and the [MCP server setup above](#mcp-server).
+[Curata OSS](https://github.com/tdiderich/curata) is an MIT-licensed Next.js
+dashboard for browsing, annotating, and managing Kazam pages. Deploy it with
+Docker Compose to provide a web UI, an API for agents, and an MCP server for
+your knowledge base.
 
 **Full command list:** [CLI reference](docs/cli-reference.md), or run `kazam --help`.
 
