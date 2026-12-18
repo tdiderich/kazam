@@ -47,8 +47,56 @@ fn ordered_diagrams_share_the_page_yaml_across_outputs() {
                 assert!(output.contains("Build team") && output.contains("blocked"));
             }
             if index == "3" {
-                assert!(output.contains("highlights: intake"));
+                if format == "svg" {
+                    assert!(output.contains("highlights: intake"));
+                } else {
+                    assert!(output.contains("Highlights:\n  1: intake"));
+                }
             }
+        }
+    }
+}
+
+#[test]
+fn terminal_sequence_prioritizes_notes_and_keeps_ids_in_the_footer() {
+    use unicode_width::UnicodeWidthStr;
+
+    let temp = tempfile::tempdir().unwrap();
+    let yaml = temp.path().join("sequence.yaml");
+    fs::write(
+        &yaml,
+        r#"type: sequence
+target: long-release-readiness-component
+steps:
+  - note: Keep the input shared across formats with 東京 and a longer instruction.
+    highlight: [a-much-longer-component-id-than-fits-on-one-row]
+  - highlight: [launch]
+  - note: Check the output before publishing.
+"#,
+    )
+    .unwrap();
+    for width in ["32", "40", "72"] {
+        for ascii in [false, true] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_kazam"));
+            cmd.arg("viz").arg(&yaml).args(["--width", width]);
+            if ascii {
+                cmd.arg("--ascii");
+            }
+            let output = cmd.output().unwrap();
+            assert!(output.status.success());
+            let text = String::from_utf8(output.stdout).unwrap();
+            let (steps, footer) = text.split_once("\nTarget:\n").unwrap();
+            assert!(steps.starts_with("Sequence\n\nStep 1\n  Keep the input"));
+            assert!(steps.contains("東京"));
+            assert!(steps.contains("\nStep 2\nStep 3\n  Check the output"));
+            assert!(!steps.contains("component-id") && !steps.contains("launch"));
+            assert!(footer.contains("Highlights:\n  1:"));
+            assert!(footer.contains("\n  2: launch"));
+            let columns: usize = width.parse().unwrap();
+            assert!(
+                text.lines().all(|line| line.width() <= columns),
+                "{width} columns: {text}"
+            );
         }
     }
 }
