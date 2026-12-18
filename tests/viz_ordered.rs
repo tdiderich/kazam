@@ -85,12 +85,12 @@ steps:
             let output = cmd.output().unwrap();
             assert!(output.status.success());
             let text = String::from_utf8(output.stdout).unwrap();
-            let (steps, footer) = text.split_once("\nTarget: ").unwrap();
+            let (steps, footer) = text.split_once("\nTarget:\n").unwrap();
             assert!(steps.starts_with("Sequence\n\nStep 1\n  Keep the input"));
             assert!(steps.contains("東京"));
             assert!(steps.contains("\nStep 2\nStep 3\n  Check the output"));
             assert!(!steps.contains("component-id") && !steps.contains("launch"));
-            assert!(footer.contains("Highlights:\n  1: "));
+            assert!(footer.contains("Highlights:\n  1:"));
             assert!(footer.contains("\n  2: launch"));
             let columns: usize = width.parse().unwrap();
             assert!(

@@ -191,7 +191,8 @@ fn terminal_sequence(target: &str, steps: &[SeqStep], width: usize) -> Result<St
         }
     }
     row("", "")?;
-    row("", &format!("Target: {target}"))?;
+    row("", "Target:")?;
+    row("  ", target)?;
     if steps.iter().any(|step| !step.highlight.is_empty()) {
         row("", "Highlights:")?;
         for (index, step) in steps.iter().enumerate() {
