@@ -561,6 +561,9 @@ Render a Kazam chart or diagram as terminal text or standalone SVG
 
 | Flag | Default | Description |
 |---|---|---|
+| `--list` |  | List supported visualization kinds and when to use each |
+| `--json` |  | Print the supported-kind inventory as JSON (requires --list) |
+| `--example` |  | Print a complete, standalone YAML example for this supported kind |
 | `--format` | `terminal` | Output format: terminal or svg |
 | `--chart` |  | Select a chart by its 1-based position among charts in the page |
 | `--component` |  | Select a visual component by its 1-based position in the page |

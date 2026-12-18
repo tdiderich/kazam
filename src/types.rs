@@ -2390,7 +2390,7 @@ pub struct EmptyStateAction {
 
 // ── Chart supporting types ───────────────────────────
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum ChartKind {
     Pie,

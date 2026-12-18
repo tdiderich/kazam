@@ -259,7 +259,17 @@ enum Command {
     /// Render a Kazam chart or diagram as terminal text or standalone SVG
     Viz {
         /// Component or page YAML file; use - to read standard input
-        path: PathBuf,
+        #[arg(required_unless_present_any = ["list", "example"])]
+        path: Option<PathBuf>,
+        /// List supported visualization kinds and when to use each
+        #[arg(long, conflicts_with_all = ["path", "format", "chart", "component", "width", "ascii", "example"])]
+        list: bool,
+        /// Print the supported-kind inventory as JSON (requires --list)
+        #[arg(long, requires = "list")]
+        json: bool,
+        /// Print a complete, standalone YAML example for this supported kind
+        #[arg(long, value_name = "KIND", conflicts_with_all = ["path", "format", "chart", "component", "width", "ascii"])]
+        example: Option<String>,
         /// Output format: terminal or svg
         #[arg(long, value_enum, default_value_t = viz::Format::Terminal)]
         format: viz::Format,
@@ -674,12 +684,26 @@ fn main() -> Result<()> {
         Command::Show { path } => show::run(&path),
         Command::Viz {
             path,
+            list,
+            json,
+            example,
             format,
             chart,
             component,
             width,
             ascii,
-        } => viz::run(&path, format, chart, component, width.into(), ascii),
+        } => {
+            if list {
+                viz::list(json)
+            } else if let Some(kind) = example {
+                viz::example(&kind)
+            } else {
+                let path = path.ok_or_else(|| {
+                    anyhow::anyhow!("provide a YAML file, --list, or --example KIND")
+                })?;
+                viz::run(&path, format, chart, component, width.into(), ascii)
+            }
+        }
         Command::Workspace { command, dir } => workspace::run_command(command, &dir),
         Command::Validate { dir, file, pretty } => {
             let errors = if let Some(file_path) = file {

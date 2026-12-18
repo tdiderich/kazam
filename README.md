@@ -111,6 +111,15 @@ Unsaved edits are never discarded. If the file changes on disk while your buffer
 
 ### Show a chart in the terminal or export an SVG
 
+Start with the installed CLI's inventory and a working YAML example:
+
+```bash
+kazam viz --list
+kazam viz --list --json
+kazam viz --example histogram | kazam viz - --width 44
+kazam viz --example sankey | kazam viz - --format svg > flow.svg
+```
+
 Save this as `chart.yaml`:
 
 ```yaml
