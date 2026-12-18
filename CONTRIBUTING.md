@@ -46,7 +46,7 @@ The `core.hooksPath` line activates the repo's pre-commit hook (`.githooks/pre-c
 - [ ] `cargo clippy --release -- -D warnings` passes (or justify any exception in the PR)
 - [ ] If you changed the output HTML or CSS, eyeball the docs site (`kazam dev docs --port 3002`) to confirm nothing regressed.
 - [ ] If you added a component or config field, update `AGENTS.md.template` and the relevant page under `docs/components/`.
-- [ ] If you added or changed a subcommand or its args, run `kazam cli-reference --write` and commit the README diff.
+- [ ] If you added or changed a subcommand or its args, run `kazam cli-reference --write` and commit the `docs/cli-reference.md` diff.
 - [ ] Commit messages are in the imperative mood ("add X", not "added X").
 
 ## Code style
@@ -176,13 +176,22 @@ systems it writes to. `kazam agl drift <skills-dir>` compares compiled
 `<name>/SKILL.md` files against `~/.kazam/agl/specs`: `no-spec`,
 `deprecated`, `stale`, `broken` or `ok`, exit 1 on any drift.
 
-Templates aren't grammar at all, just files: `~/.kazam/agl/templates/NAME.md`,
+Templates don't need new grammar: `~/.kazam/agl/templates/NAME.md`,
 `<!--spec-->` marks the boilerplate shape, `<!--samples-->` marks known good
 examples, no marker means the whole file is the shape. A state's own
 `evaluate(...)` text names one directly, like `evaluate(draft vs
 activity-summary)`. `kazam agl skill`/`load` check every distinct word
 across a spec's `evaluate(...)` expressions against real files in that
 directory and embed each match into a `## Templates` section.
+
+The bundled `kazam_terminal_bar` template works without installing a template
+file. Name it in an `evaluate(...)` state, as in
+[`weekly-report.agl`](examples/agl/weekly-report.agl). The compiled skill has
+a copyable 40-column text example with illustrative numbers; running
+`kazam viz` at execution time is optional, not a `requires:` dependency.
+A matching local template overrides the bundled version. To provide a
+different chart or diagram format, use your own named Markdown template
+with a fenced example after `<!--samples-->`.
 
 - `fan(SpecName, iterable)`, one primitive for composition and bounded
   looping. `iterable` is a bare ident (an existing collection variable) or

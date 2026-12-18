@@ -1,0 +1,6 @@
+type: chart
+kind: scatter
+title: Concurrency vs latency
+x_label: Concurrent jobs
+y_label: Latency (ms)
+points: [{x: 1, y: 72, label: A}, {x: 3, y: 103, label: B}, {x: 4, y: 151, label: C}, {x: 5, y: 165, label: D}, {x: 8, y: 228, label: E}]

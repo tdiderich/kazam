@@ -1,0 +1,8 @@
+type: quadrant
+title: Prioritization
+x_axis: Effort
+y_axis: Impact
+quadrants: [Strategic bets, Quick wins, Defer, Busywork]
+points:
+  - {label: Alerts, x: 0.2, y: 0.8}
+  - {label: Refactor, x: 0.7, y: 0.5}

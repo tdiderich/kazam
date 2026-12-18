@@ -1,4 +1,8 @@
-# kazam + curata - Product Plan
+# Historical Kazam and Curata product plan
+
+> **Archived plan.** This describes an earlier proposed product, not the
+> current setup. See the [Kazam README](README.md) for current capabilities
+> and setup.
 
 ## Model
 

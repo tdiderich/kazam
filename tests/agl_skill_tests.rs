@@ -695,3 +695,60 @@ fn load_sends_only_the_declaring_spec_to_its_publish_path() {
         "spec with publish: should not also land under the default --scope"
     );
 }
+
+#[test]
+fn weekly_report_embeds_a_terminal_example_without_a_required_tool() {
+    let home = tempfile::tempdir().unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/agl/weekly-report.agl");
+
+    for target in ["claude", "cursor", "codex"] {
+        let output = Command::new(bin())
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("PATH", "")
+            .args(["agl", "skill"])
+            .arg(&example)
+            .args(["--target", target])
+            .output()
+            .expect("compile weekly report skill");
+
+        assert!(
+            output.status.success(),
+            "{target}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let doc = String::from_utf8(output.stdout).unwrap();
+        assert!(doc.contains("### kazam-terminal-bar"), "{target}");
+        assert!(doc.contains("Billing  ######  12"), "{target}");
+        assert!(doc.contains("sample data is\nillustrative"), "{target}");
+        assert!(doc.contains("write the text chart directly"), "{target}");
+        assert!(!doc.contains("## Preflight"), "{target}");
+    }
+}
+
+#[test]
+fn a_local_terminal_template_can_override_the_bundled_example() {
+    let home = tempfile::tempdir().unwrap();
+    let templates = home.path().join(".kazam/agl/templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(
+        templates.join("kazam-terminal-bar.md"),
+        "Render according to the team's chart format.",
+    )
+    .unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/agl/weekly-report.agl");
+
+    let output = Command::new(bin())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .args(["agl", "skill"])
+        .arg(example)
+        .args(["--target", "claude"])
+        .output()
+        .expect("compile weekly report skill");
+
+    assert!(output.status.success());
+    let doc = String::from_utf8(output.stdout).unwrap();
+    assert!(doc.contains("Render according to the team's chart format."));
+    assert!(!doc.contains("Billing  ######  12"));
+}

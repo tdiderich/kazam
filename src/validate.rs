@@ -1245,7 +1245,37 @@ fn validate_component(
             }
         }
 
-        Component::Chart { data, series, .. } => {
+        Component::Chart {
+            kind,
+            data,
+            series,
+            points,
+            observations,
+            bin_edges,
+            ..
+        } => {
+            match crate::chart_stats::prepare(
+                *kind,
+                crate::chart_stats::Input {
+                    points,
+                    observations,
+                    bin_edges,
+                },
+                data.is_some() || series.is_some(),
+            ) {
+                Ok(Some(_)) => return,
+                Err(message) => {
+                    errors.push(ValidationError::new(
+                        file,
+                        path,
+                        "invalid_chart",
+                        message,
+                        None,
+                    ));
+                    return;
+                }
+                Ok(None) => {}
+            }
             let has_data = data.as_ref().map(|d| !d.is_empty()).unwrap_or(false);
             let has_series = series.as_ref().map(|s| !s.is_empty()).unwrap_or(false);
             if !has_data && !has_series {
@@ -2784,6 +2814,9 @@ mod tests {
                 orientation: Default::default(),
                 data: None,
                 series: None,
+                points: None,
+                observations: None,
+                bin_edges: None,
                 palette: Default::default(),
                 scale: None,
                 animate: None,
@@ -2822,6 +2855,9 @@ mod tests {
                         color: None,
                     }],
                 }]),
+                points: None,
+                observations: None,
+                bin_edges: None,
                 palette: Default::default(),
                 scale: None,
                 animate: None,

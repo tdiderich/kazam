@@ -1,0 +1,115 @@
+title: Visualization catalog
+shell: standard
+
+components:
+  - type: breadcrumb
+    items:
+      - label: Home
+        href: ../index.html
+      - label: Components
+        href: index.html
+      - label: Visualization catalog
+
+  - type: header
+    title: Visualization catalog
+    eyebrow: "Choose by job"
+    subtitle: "Pick what you want to show, then check where the same YAML can render."
+
+  - type: section
+    heading: Start from the CLI
+    components:
+      - type: markdown
+        body: |
+          `kazam viz --list` maps your question to a supported shape. Agents can
+          read `kazam viz --list --json` for the exact inventory of the installed
+          binary. `kazam viz --example KIND` prints a complete standalone YAML
+          component; replace the sample values and keep the schema.
+
+          ```sh
+          kazam viz --example scatter | kazam viz - --width 44
+          kazam viz --example sankey | kazam viz - --format svg > flow.svg
+          ```
+
+  - type: section
+    heading: Data charts
+    components:
+      - type: markdown
+        body: |
+          | I want to show… | YAML component | Page | Terminal | SVG file |
+          |---|---|---|---|---|
+          | How categories compare or rank | `type: chart`, `kind: bar` | Yes | Yes | Yes |
+          | How a metric changes over time | `type: chart`, `kind: timeseries` | Yes | Yes | Yes |
+          | Positive parts of one whole | `type: chart`, `kind: pie` | Yes | Yes | Yes |
+          | A profile across several dimensions | `type: radar` | Yes | Yes | Yes |
+          | Where things fall on two labeled axes | `type: quadrant` | Yes | Yes | Yes |
+          | Progress toward a maximum | `type: gauge` | Yes | Yes | Yes |
+          | Progress in a page flow | `type: progress_bar` | Yes | Not supported | Not supported |
+          | How paired numeric measurements relate | `type: chart`, `kind: scatter` | Yes | Yes | Yes |
+          | Where raw numeric measurements are concentrated | `type: chart`, `kind: histogram` | Yes | Yes | Yes |
+
+          For bar and time series, use `data:` for one set of points or `series:`
+          for stacked bars or multiple trends. Pie uses one set of nonnegative slices.
+          Use unique labels within each series. Time series preserve zero and negative
+          values; leave unmeasured buckets out so the line breaks. Scatter takes numeric
+          X/Y pairs in `points:`; histogram takes `observations:` and explicit,
+          increasing `bin_edges:`. See the [chart reference](charts.html) for limits
+          and histogram boundary and bar-height rules.
+
+  - type: section
+    heading: Diagrams and visual page components
+    components:
+      - type: markdown
+        body: |
+          | I want to show… | YAML component | Page | Terminal | SVG file |
+          |---|---|---|---|---|
+          | How a quantity flows between stages | `sankey` | Yes | Yes | Yes |
+          | Which sets overlap | `venn` | Yes | Yes | Yes |
+          | Who reports to whom | `org_chart` | Yes | Yes | Yes |
+          | A nested hierarchy with status and ownership | `tree` | Yes | Yes | Yes |
+          | A role-based knowledge map | `role_map` | Yes | Not supported | Not supported |
+          | How systems connect | `architecture` | Yes | Yes | Yes |
+          | Inputs, stages and outputs | `pipeline` | Yes | Yes | Yes |
+          | Nodes, edges and dependencies | `graph` | Yes | Yes | Yes |
+          | Ordered milestones and their status | `timeline` | Yes | Yes | Yes |
+          | An activity feed or customer journey | `event_timeline`, `journey_track` | Yes | Not supported | Not supported |
+          | A walkthrough that highlights page elements | `sequence` | Yes | Yes | Yes |
+          | A standalone step list | `steps` | Yes | Not supported | Not supported |
+          | A status, scorecard or prioritized view | `stat_grid`, `tier_summary`, `health_breakdown`, `next_steps`, `priority_queue` | Yes | Not supported | Not supported |
+
+          “Page” means embedded output via `kazam build`. Some page components render
+          their own inline SVG, but that does not make them available as standalone SVG
+          files from `kazam viz`. Terminal output is a scrollback-friendly text view,
+          not the same layout and interactions as a page. Tree, timeline, and
+          sequence exports are static snapshots: they show the authored hierarchy,
+          statuses, or highlight IDs but do not run filters or highlight controls.
+
+  - type: section
+    heading: Verify the same file in all three outputs
+    components:
+      - type: markdown
+        body: |
+          Run from the repository root. The three sample pages use the same chart
+          data in every command; there is nothing to convert or copy between formats.
+
+          ```sh
+          kazam validate examples/charts
+          kazam build examples/charts --out /tmp/kazam-chart-pages
+          kazam viz examples/charts/index.yaml --width 60
+          kazam viz examples/charts/trend.yaml --ascii
+          kazam viz examples/charts/share.yaml --format svg > /tmp/kazam-chart.svg
+          ```
+
+          Repeat the terminal and SVG commands for each file as needed; the page
+          build already renders all three. A chart fragment also works on its own
+          or from stdin (`kazam viz -`). For a page with more than one supported
+          chart, use `--chart N` (one-based among charts). For a page containing
+          both charts and diagrams, use `--component N` (one-based among
+          supported visual components). Keep each chart at
+          or under 240 data points for `viz`. If the component is not supported,
+          use the page output or describe the limitation rather than inventing a
+          chart kind or silently switching renderers.
+
+      - type: button_group
+        buttons:
+          - label: Chart YAML reference
+            href: charts.html

@@ -1,0 +1,5 @@
+type: sankey
+title: Request flow
+flows:
+  - {source: Incoming, target: Matched, value: 12.5}
+  - {source: Incoming, target: Queued, value: 2}

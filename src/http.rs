@@ -19,8 +19,6 @@ pub enum Error {
     Status(u16, String),
     /// Connection, TLS, timeout or body-read failure.
     Transport(ureq::Error),
-    /// `send` was asked for an HTTP method it does not support.
-    UnsupportedMethod(String),
 }
 
 impl fmt::Display for Error {
@@ -28,7 +26,6 @@ impl fmt::Display for Error {
         match self {
             Error::Status(code, _) => write!(f, "http status {code}"),
             Error::Transport(e) => write!(f, "{e}"),
-            Error::UnsupportedMethod(m) => write!(f, "unsupported HTTP method '{m}'"),
         }
     }
 }
@@ -142,80 +139,4 @@ pub fn get_text_timeout(
         req = req.header(*k, *v);
     }
     text_of(req.call()?)
-}
-
-/// A response with its status kept, for callers that decide per-status
-/// (retry on 429, read an error body) rather than treating non-2xx as failure.
-pub struct Response {
-    pub status: u16,
-    pub retry_after: Option<String>,
-    pub text: String,
-}
-
-/// Send a request with an arbitrary method, headers, query parameters and an
-/// optional body. Any status is returned as `Ok(Response)`; only transport and
-/// body-read failures are errors.
-pub fn send(
-    method: &str,
-    url: &str,
-    headers: Headers,
-    query: &[(String, String)],
-    body: Option<&str>,
-) -> Result<Response, Error> {
-    let agent = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .build(),
-    );
-    let mut resp = match method.to_uppercase().as_str() {
-        "GET" | "DELETE" => {
-            let mut req = if method.eq_ignore_ascii_case("GET") {
-                agent.get(url)
-            } else {
-                agent.delete(url)
-            };
-            for (k, v) in headers {
-                req = req.header(*k, *v);
-            }
-            for (k, v) in query {
-                req = req.query(k, v);
-            }
-            req.call()?
-        }
-        "POST" | "PUT" => {
-            let mut req = if method.eq_ignore_ascii_case("POST") {
-                agent.post(url)
-            } else {
-                agent.put(url)
-            };
-            for (k, v) in headers {
-                req = req.header(*k, *v);
-            }
-            for (k, v) in query {
-                req = req.query(k, v);
-            }
-            match body {
-                Some(b) => req.send(b)?,
-                None => req.send_empty()?,
-            }
-        }
-        other => return Err(Error::UnsupportedMethod(other.to_string())),
-    };
-    let status = resp.status().as_u16();
-    let retry_after = resp
-        .headers()
-        .get("Retry-After")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.to_string());
-    let text = resp
-        .body_mut()
-        .with_config()
-        .limit(BODY_LIMIT)
-        .read_to_string()
-        .map_err(Error::Transport)?;
-    Ok(Response {
-        status,
-        retry_after,
-        text,
-    })
 }

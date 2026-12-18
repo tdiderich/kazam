@@ -1,0 +1,6 @@
+type: pipeline
+title: Source to report
+inputs: [{label: Source data}]
+stages:
+  - {label: Transform, capabilities: [{label: Normalize}]}
+outputs: [{label: Report}]

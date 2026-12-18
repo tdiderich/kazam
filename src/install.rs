@@ -1529,9 +1529,6 @@ pub fn list_packs(url: Option<String>, api_key: Option<String>) -> Result<()> {
 mod tests {
     use super::*;
 
-    // Tests that set KAZAM_CURATA_URL hold this, or they race in parallel.
-    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     #[test]
     fn parses_pages_url() {
         let (base, slug, org) =
@@ -2022,18 +2019,21 @@ components:
         );
     }
 
+    // Tests that mutate the same process-wide variable share this lock.
+    static CURATA_URL_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn resolve_install_input_bare_slug_needs_configured_instance() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::remove_var(CURATA_URL_ENV);
 
-        let err = resolve_install_input("python-security").unwrap_err();
+        let result = resolve_install_input("python-security");
 
         if let Some(v) = prev {
             std::env::set_var(CURATA_URL_ENV, v);
         }
-        let rendered = format!("{:#}", err);
+        let rendered = format!("{:#}", result.unwrap_err());
         assert!(
             rendered.contains("KAZAM_CURATA_URL"),
             "expected the error to name the env var to set: {}",
@@ -2043,7 +2043,7 @@ components:
 
     #[test]
     fn resolve_install_input_bare_slug_resolves_against_configured_instance() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://curata.example.com/");
 
@@ -2234,7 +2234,7 @@ components:
 
     #[test]
     fn configured_base_url_prefers_explicit_over_env() {
-        let _env = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = CURATA_URL_ENV_LOCK.lock().unwrap();
         let prev = std::env::var_os(CURATA_URL_ENV);
         std::env::set_var(CURATA_URL_ENV, "https://env.example.com");
 

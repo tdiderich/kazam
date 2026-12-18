@@ -1,0 +1,40 @@
+title: Chart output parity
+shell: standard
+components:
+  - type: section
+    heading: Statistical charts
+    components:
+      - type: chart
+        kind: scatter
+        title: Work and latency
+        x_label: Concurrent jobs
+        y_label: Latency (ms)
+        points:
+          - { x: 0, y: 75, label: Baseline }
+          - { x: 2.5, y: 130, label: Steady }
+          - { x: 5, y: 220, label: Peak }
+      - type: chart
+        kind: histogram
+        title: Build duration
+        x_label: Minutes
+        observations: [0, 1.5, 2, 3, 5]
+        bin_edges: [0, 2, 5]
+  - type: chart
+    kind: timeseries
+    title: Signed series and gaps
+    series:
+      - label: Partial
+        points:
+          - { label: Mon, value: -3 }
+          - { label: Wed, value: -1 }
+      - label: Zero
+        points:
+          - { label: Mon, value: 0 }
+          - { label: Tue, value: 0 }
+          - { label: Wed, value: 0 }
+  - type: chart
+    kind: timeseries
+    title: Zero is a measurement
+    data:
+      - { label: Mon, value: 0 }
+      - { label: Tue, value: 0 }

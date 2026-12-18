@@ -1,0 +1,8 @@
+spec WeeklyReport {
+    in: ticket_counts: str
+    out: report: str
+
+    flow {
+        state REPORT -> evaluate(format ticket_counts using kazam_terminal_bar) -> TERMINATE("report")
+    }
+}

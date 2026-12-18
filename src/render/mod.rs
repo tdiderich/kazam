@@ -1,5 +1,5 @@
-mod charts;
-mod components;
+pub(crate) mod charts;
+pub(crate) mod components;
 mod scripts;
 mod shells;
 mod slug;
@@ -442,7 +442,7 @@ impl Rendered {
     }
 }
 
-pub(super) fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

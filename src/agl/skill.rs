@@ -79,9 +79,9 @@ pub fn primer() -> &'static str {
 
 /// Render `spec` (imports already resolved into `spec.invariants` by the
 /// caller) as a skill document for `target`. `templates` is every
-/// `~/.kazam/agl/templates/<name>.md` file whose name a state's
+/// local or bundled template whose name a state's
 /// `evaluate(...)` text actually references (see
-/// `referenced_template_names`) - the caller reads these from disk, since
+/// `referenced_template_names`) - the caller resolves these, since
 /// this module does no filesystem I/O of its own, as `(name, file content)`.
 pub fn render(spec: &AglSpec, target: Target, templates: &[(String, String)]) -> String {
     let body = render_body(spec, templates);

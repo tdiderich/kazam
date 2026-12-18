@@ -9,8 +9,8 @@ mod annotations;
 mod audit;
 mod board;
 mod build;
+mod chart_stats;
 mod cli_reference;
-mod connect;
 mod ctx;
 mod dev;
 mod export;
@@ -39,6 +39,7 @@ mod theme;
 mod track;
 mod types;
 mod validate;
+mod viz;
 mod voice;
 mod wish;
 mod workspace;
@@ -175,14 +176,6 @@ enum Command {
         #[command(subcommand)]
         command: WishCommand,
     },
-    /// Pull data from vendor APIs, transform, aggregate, and output to curata or terminal
-    Connect {
-        #[command(subcommand)]
-        command: connect::ConnectCommand,
-        /// Project directory (default: current directory)
-        #[arg(short, long, default_value = ".", global = true)]
-        dir: PathBuf,
-    },
     /// Manage the work graph - tasks, dependencies, activity log.
     Track {
         #[command(subcommand)]
@@ -262,6 +255,36 @@ enum Command {
     Show {
         /// Path to the file to show
         path: PathBuf,
+    },
+    /// Render a Kazam chart or diagram as terminal text or standalone SVG
+    Viz {
+        /// Component or page YAML file; use - to read standard input
+        #[arg(required_unless_present_any = ["list", "example"])]
+        path: Option<PathBuf>,
+        /// List supported visualization kinds and when to use each
+        #[arg(long, conflicts_with_all = ["path", "format", "chart", "component", "width", "ascii", "example"])]
+        list: bool,
+        /// Print the supported-kind inventory as JSON (requires --list)
+        #[arg(long, requires = "list")]
+        json: bool,
+        /// Print a complete, standalone YAML example for this supported kind
+        #[arg(long, value_name = "KIND", conflicts_with_all = ["path", "format", "chart", "component", "width", "ascii"])]
+        example: Option<String>,
+        /// Output format: terminal or svg
+        #[arg(long, value_enum, default_value_t = viz::Format::Terminal)]
+        format: viz::Format,
+        /// Select a chart by its 1-based position among charts in the page
+        #[arg(long, conflicts_with = "component")]
+        chart: Option<usize>,
+        /// Select a visual component by its 1-based position in the page
+        #[arg(long)]
+        component: Option<usize>,
+        /// Terminal output width in columns (32–160)
+        #[arg(long, value_parser = clap::value_parser!(u16).range(32..=160), default_value_t = 72)]
+        width: u16,
+        /// Use ASCII graphics instead of Unicode in terminal output
+        #[arg(long)]
+        ascii: bool,
     },
     /// Initialize the full agent workspace (track + ctx + hooks) in one shot.
     Workspace {
@@ -379,10 +402,10 @@ enum Command {
     },
     /// Generate the CLI command reference from --help metadata
     CliReference {
-        /// Write the generated reference into README.md between the markers
+        /// Write the generated reference into docs/cli-reference.md
         #[arg(long)]
         write: bool,
-        /// Exit 1 if README.md's block doesn't match freshly generated output (for CI)
+        /// Exit 1 if docs/cli-reference.md doesn't match freshly generated output (for CI)
         #[arg(long)]
         check: bool,
     },
@@ -628,7 +651,6 @@ fn main() -> Result<()> {
             WishCommand::List { json } => wish::list(json),
             WishCommand::Init { name, dir, force } => wish::init(&name, dir, force),
         },
-        Command::Connect { command, dir } => connect::run(command, &dir),
         Command::Track { command, dir } => track::run(command, &dir),
         Command::Ctx { command, dir } => ctx::run(command, &dir),
         Command::Save {
@@ -660,6 +682,28 @@ fn main() -> Result<()> {
         },
         Command::Open { path, port } => open::run(&path, port),
         Command::Show { path } => show::run(&path),
+        Command::Viz {
+            path,
+            list,
+            json,
+            example,
+            format,
+            chart,
+            component,
+            width,
+            ascii,
+        } => {
+            if list {
+                viz::list(json)
+            } else if let Some(kind) = example {
+                viz::example(&kind)
+            } else {
+                let path = path.ok_or_else(|| {
+                    anyhow::anyhow!("provide a YAML file, --list, or --example KIND")
+                })?;
+                viz::run(&path, format, chart, component, width.into(), ascii)
+            }
+        }
         Command::Workspace { command, dir } => workspace::run_command(command, &dir),
         Command::Validate { dir, file, pretty } => {
             let errors = if let Some(file_path) = file {

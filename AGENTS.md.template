@@ -3,6 +3,10 @@
 This file tells LLMs (Claude, GPT, etc.) how to author pages in a kazam site.
 Read this before generating or editing any `.yaml` file.
 
+For chart or diagram output, start with `kazam viz --list --json` and inspect
+`kazam viz --example KIND`. Author one YAML component; use it in a page or pipe it
+to `kazam viz -` for terminal output or `kazam viz - --format svg` for SVG.
+
 ## What kazam is
 
 kazam is a Rust CLI that does two things: (1) turns YAML files into themed
@@ -926,6 +930,15 @@ kazam dev .              # watch + serve at localhost:3000 (live reload)
 kazam build .            # one-shot build to _site/
 kazam build . --release  # minified production build
 ```
+
+## Authoring AGL skills
+
+For a repeatable workflow with explicit steps or approvals, read the
+[Kazam AGL authoring skill](https://github.com/tdiderich/kazam/blob/main/.claude/skills/kazam-agl/SKILL.md).
+It covers the spec structure and compiled Claude Code, Cursor, and Codex outputs.
+To embed the built-in sample chart, name it in a step such as
+`evaluate(format ticket_counts using kazam_terminal_bar)`. The compiled
+skill can copy the format with real data; `kazam viz` is optional.
 
 ## Agent workspace
 

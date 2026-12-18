@@ -985,6 +985,15 @@ pub enum Component {
         /// For timeseries → multi-line. Ignored by pie.
         #[serde(default)]
         series: Option<Vec<ChartSeries>>,
+        /// Numeric X/Y pairs for a scatter plot.
+        #[serde(default)]
+        points: Option<Vec<ScatterPoint>>,
+        /// Raw numeric values for a histogram.
+        #[serde(default)]
+        observations: Option<Vec<f64>>,
+        /// Strictly increasing histogram boundaries, including both endpoints.
+        #[serde(default)]
+        bin_edges: Option<Vec<f64>>,
         /// Series colors. `theme` (default) derives them from the active
         /// theme: accent first, then good, watch, alert, then neutral steps.
         /// `signal` opts into the fixed bright palette (teal, green, amber,
@@ -2381,12 +2390,21 @@ pub struct EmptyStateAction {
 
 // ── Chart supporting types ───────────────────────────
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum ChartKind {
     Pie,
     Bar,
     Timeseries,
+    Scatter,
+    Histogram,
+}
+
+#[derive(Deserialize)]
+pub struct ScatterPoint {
+    pub x: f64,
+    pub y: f64,
+    pub label: Option<String>,
 }
 
 #[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]

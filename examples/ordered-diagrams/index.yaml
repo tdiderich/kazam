@@ -1,0 +1,44 @@
+title: A release walkthrough
+shell: standard
+components:
+  - type: tree
+    show_filter_toggle: true
+    default_collapsed: true
+    nodes:
+      - label: Launch readiness
+        status: active
+        children:
+          - label: Check the fixtures
+            status: completed
+            owner: Build team
+            note: Compare all three formats
+          - label: Review the docs
+            status: blocked
+            due: "2027-01-16"
+      - label: First release
+        status: upcoming
+  - type: timeline
+    items:
+      - name: Prepare
+        status: completed
+      - name: Verify
+        status: active
+      - name: Publish
+        status: upcoming
+  - type: box
+    id: release
+    title: Release panel
+    components:
+      - type: box
+        id: intake
+        body: Start from the source YAML.
+      - type: box
+        id: launch
+        body: Review and publish the output.
+  - type: sequence
+    target: release
+    steps:
+      - highlight: [intake]
+        note: Keep the input shared across formats.
+      - highlight: [launch]
+        note: Check the output before publishing.

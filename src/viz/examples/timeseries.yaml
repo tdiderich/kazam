@@ -1,0 +1,5 @@
+type: chart
+kind: timeseries
+title: Build time
+y_label: Seconds
+data: [{label: Mon, value: 96}, {label: Tue, value: 83}, {label: Wed, value: 75}, {label: Thu, value: 57}, {label: Fri, value: 41}]

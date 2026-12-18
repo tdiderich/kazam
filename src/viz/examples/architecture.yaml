@@ -1,0 +1,7 @@
+type: architecture
+title: App architecture
+nodes:
+  - {id: web, label: Website}
+  - {id: api, label: Backend}
+connections:
+  - {from: web, to: api, label: request}

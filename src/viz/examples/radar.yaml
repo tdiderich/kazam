@@ -1,0 +1,6 @@
+type: radar
+title: Quarterly readiness
+axes: [Speed, Coverage, Quality, Comfort]
+max: 10
+curves:
+  - {label: Now, values: [4, 6, 7, 5]}

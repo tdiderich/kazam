@@ -1,0 +1,7 @@
+type: tree
+nodes:
+  - label: Launch readiness
+    status: active
+    children:
+      - {label: Check the fixtures, status: completed}
+      - {label: Review the docs, status: blocked}
