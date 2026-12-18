@@ -8,6 +8,7 @@
 //! `SemColor::hex` set.
 
 use super::{esc, Rendered};
+use crate::chart_stats::Stats;
 use crate::types::{ChartKind, ChartOrientation, ChartPalette, ChartPoint, ChartSeries, SemColor};
 use std::cell::Cell;
 
@@ -28,6 +29,7 @@ pub struct ChartSpec<'a> {
     pub orientation: ChartOrientation,
     pub data: &'a Option<Vec<ChartPoint>>,
     pub series: &'a Option<Vec<ChartSeries>>,
+    pub statistics: Option<&'a Stats<'a>>,
 }
 
 pub fn render(spec: ChartSpec<'_>) -> Rendered {
@@ -42,6 +44,7 @@ pub fn render(spec: ChartSpec<'_>) -> Rendered {
         ChartKind::Pie => render_pie(&series_vec, h),
         ChartKind::Bar => render_bar(&series_vec, h, spec.orientation, spec.x_label, spec.y_label),
         ChartKind::Timeseries => render_timeseries(&series_vec, h, spec.x_label, spec.y_label),
+        ChartKind::Scatter | ChartKind::Histogram => statistics_svg(&spec, h),
     });
 
     let title_html = spec
@@ -57,7 +60,10 @@ pub fn render(spec: ChartSpec<'_>) -> Rendered {
         .unwrap_or_default();
 
     let legend = render_legend(spec.kind, &series_vec);
-    let table = data_table(&series_vec, &aria);
+    let table = match spec.statistics {
+        Some(stats) => statistics_table(stats, &aria),
+        None => data_table(&series_vec, &aria),
+    };
 
     // role="img" lives on the SVG, not the figure: an img role on the figure
     // would strip the legend and the screen-reader data table from the
@@ -85,6 +91,11 @@ pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
     let has_negative = series.iter().flat_map(|s| s.points).any(|p| p.value < 0.0);
     let all_zero = series.iter().flat_map(|s| s.points).all(|p| p.value == 0.0);
     let height = spec.height.unwrap_or_else(|| default_height(spec.kind));
+    let height = if spec.statistics.is_some() {
+        height.max(96)
+    } else {
+        height
+    };
     let plot = match spec.kind {
         ChartKind::Pie if has_data && all_zero => {
             empty_svg(height).replace("No data", "No positive slices")
@@ -115,7 +126,7 @@ pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
                 _ => render_pie(&series, height),
             }
         }
-        ChartKind::Bar | ChartKind::Timeseries if has_data && (has_negative || all_zero) => {
+        ChartKind::Bar if has_data && (has_negative || all_zero) => {
             standalone_signed_plot(&spec, &series, height)
         }
         ChartKind::Bar => render_bar(
@@ -126,6 +137,7 @@ pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
             spec.y_label,
         ),
         ChartKind::Timeseries => render_timeseries(&series, height, spec.x_label, spec.y_label),
+        ChartKind::Scatter | ChartKind::Histogram => statistics_svg(&spec, height.max(96)),
     };
 
     let title = spec.title.as_deref().filter(|t| !t.is_empty());
@@ -135,7 +147,7 @@ pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
     let plot_y = if title.is_some() { 43 } else { 10 };
     let axes_y = plot_y + height + 14;
     let mut axes = Vec::new();
-    if !matches!(spec.kind, ChartKind::Pie) {
+    if spec.statistics.is_none() && !matches!(spec.kind, ChartKind::Pie) {
         if let Some(x) = spec.x_label.as_deref() {
             axes.push(format!("X: {x}"));
         }
@@ -171,7 +183,21 @@ pub(crate) fn standalone_svg(spec: ChartSpec<'_>) -> String {
         r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE_W} {image_height}" width="{WIDE_W}" height="{image_height}" role="img" aria-labelledby="chart-title chart-data"><title id="chart-title">{}</title><desc id="chart-data">"#,
         esc(&name)
     );
-    if !has_data {
+    if let Some(stats) = spec.statistics {
+        let headers = stats.headers();
+        for row in stats.rows() {
+            let _ = write!(
+                out,
+                "{}: {}, {}: {}, {}: {}; ",
+                headers[0],
+                esc(&row[0]),
+                headers[1],
+                esc(&row[1]),
+                headers[2],
+                esc(&row[2])
+            );
+        }
+    } else if !has_data {
         out.push_str("No data.");
     }
     for s in &series {
@@ -404,6 +430,42 @@ fn standalone_signed_plot(spec: &ChartSpec<'_>, series: &[NormSeries], height: u
     out
 }
 
+fn statistics_svg(spec: &ChartSpec<'_>, height: u32) -> String {
+    match spec.statistics {
+        Some(stats) => stats.svg(
+            vb_w(),
+            height,
+            series_color(None, 0),
+            spec.x_label.as_deref(),
+            spec.y_label.as_deref(),
+        ),
+        None => empty_svg(height),
+    }
+}
+
+fn statistics_table(stats: &Stats<'_>, title: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = format!(
+        r#"<table class="sr-only"><caption>{}</caption><thead><tr>"#,
+        esc(title)
+    );
+    for h in stats.headers() {
+        let _ = write!(out, r#"<th scope="col">{h}</th>"#);
+    }
+    out.push_str("</tr></thead><tbody>");
+    for [a, b, c] in stats.rows() {
+        let _ = write!(
+            out,
+            "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
+            esc(&a),
+            esc(&b),
+            esc(&c)
+        );
+    }
+    out.push_str("</tbody></table>");
+    out
+}
+
 /// Visually-hidden data table so screen-reader users get the numbers behind
 /// the SVG. Single-series charts get label/value rows; multi-series charts
 /// get an extra leading series column.
@@ -442,6 +504,8 @@ fn kind_class(k: ChartKind) -> &'static str {
         ChartKind::Pie => "pie",
         ChartKind::Bar => "bar",
         ChartKind::Timeseries => "timeseries",
+        ChartKind::Scatter => "scatter",
+        ChartKind::Histogram => "histogram",
     }
 }
 
@@ -449,7 +513,7 @@ fn default_height(k: ChartKind) -> u32 {
     match k {
         ChartKind::Pie => 280,
         ChartKind::Bar => 300,
-        ChartKind::Timeseries => 280,
+        ChartKind::Timeseries | ChartKind::Scatter | ChartKind::Histogram => 280,
     }
 }
 
@@ -458,6 +522,8 @@ fn default_aria(k: ChartKind) -> String {
         ChartKind::Pie => "Pie chart".into(),
         ChartKind::Bar => "Bar chart".into(),
         ChartKind::Timeseries => "Time series chart".into(),
+        ChartKind::Scatter => "Scatter plot".into(),
+        ChartKind::Histogram => "Histogram".into(),
     }
 }
 
@@ -927,7 +993,7 @@ fn render_timeseries(
     if series.is_empty() || series.iter().all(|s| s.points.is_empty()) {
         return empty_svg(height);
     }
-    let h = height as f64;
+    let h = height.max(80) as f64;
     let left = 56.0;
     let right = 20.0;
     let top = 16.0;
@@ -935,23 +1001,28 @@ fn render_timeseries(
     let plot_w = vb_w() - left - right;
     let plot_h = h - top - bottom;
 
-    let buckets = collect_buckets(series);
+    let buckets = timeseries_buckets(series);
     if buckets.is_empty() {
         return empty_svg(height);
     }
 
-    // Timeseries = multi-line (not stacked). Max is the largest single value
-    // across all series - each line needs its own y-space, not a summed one.
-    let max_val = series
+    // All observed values, including zero and negatives, belong to the same scale.
+    let mut values = series
         .iter()
-        .flat_map(|s| s.points.iter())
+        .flat_map(|s| s.points)
         .map(|p| p.value)
-        .fold(0.0_f64, f64::max);
-    if max_val <= 0.0 {
+        .filter(|v| v.is_finite());
+    let first = values.next().unwrap_or(0.0);
+    let (lo, hi) = values.fold((first.min(0.0), first.max(0.0)), |(lo, hi), v| {
+        (lo.min(v), hi.max(v))
+    });
+    let hi = if hi == lo { 1.0 } else { hi };
+    let (axis_min, axis_max, step) = nice_scale(lo, hi, 5);
+    let axis_span = axis_max - axis_min;
+    if !axis_span.is_finite() || axis_span <= 0.0 || !step.is_finite() || step <= 0.0 {
         return empty_svg(height);
     }
-    let (_nmin, nmax, step) = nice_scale(0.0, max_val, 5);
-    let axis_max = nmax.max(step);
+    let y_for = |v: f64| top + plot_h - ((v - axis_min) / axis_span) * plot_h;
 
     let mut out = format!(
         r#"<svg viewBox="0 0 {vb_w} {h}" preserveAspectRatio="xMidYMid meet" class="c-chart-svg">"#,
@@ -960,9 +1031,10 @@ fn render_timeseries(
     );
 
     // Gridlines + y tick labels
-    let mut v = 0.0_f64;
-    while v <= axis_max + 1e-9 {
-        let y = top + plot_h - (v / axis_max) * plot_h;
+    let ticks = ((axis_span / step).round() as usize).min(16);
+    for tick in 0..=ticks {
+        let v = axis_min + tick as f64 * step;
+        let y = y_for(v);
         out.push_str(&format!(
             r#"<line x1="{x1}" y1="{y:.2}" x2="{x2}" y2="{y:.2}" class="c-chart-grid"/>"#,
             x1 = left,
@@ -975,7 +1047,6 @@ fn render_timeseries(
             y = y + 3.5,
             t = esc(&fmt_num(v)),
         ));
-        v += step;
     }
 
     // X-axis labels (one per bucket). If there are many buckets, thin them
@@ -1003,40 +1074,44 @@ fn render_timeseries(
         ));
     }
 
-    // One polyline per series, plus point markers with tooltips.
+    // Missing is not zero: break the current polyline at every absent bucket.
     for (s_idx, s) in series.iter().enumerate() {
         let stroke = series_color(s.color, s_idx);
-        let mut points_attr = String::new();
+        let mut path = String::new();
         let mut dots = String::new();
+        let mut previous = false;
         for (i, bucket) in buckets.iter().enumerate() {
-            let Some(p) = s.points.iter().find(|p| p.label == *bucket) else {
+            let Some(p) = s
+                .points
+                .iter()
+                .find(|p| p.label == *bucket && p.value.is_finite())
+            else {
+                previous = false;
                 continue;
             };
             let x = x_of(i);
-            let y = top + plot_h - (p.value / axis_max) * plot_h;
-            if !points_attr.is_empty() {
-                points_attr.push(' ');
-            }
-            points_attr.push_str(&format!("{:.2},{:.2}", x, y));
+            let y = y_for(p.value);
+            use std::fmt::Write as _;
+            let _ = write!(path, "{}{x:.2},{y:.2} ", if previous { 'L' } else { 'M' });
+            previous = true;
             let title = if s.label.is_empty() {
-                format!("{}: {}", bucket, fmt_num(p.value))
+                format!("{}: {}", bucket, p.value)
             } else {
-                format!("{} - {}: {}", s.label, bucket, fmt_num(p.value))
+                format!("{} - {}: {}", s.label, bucket, p.value)
             };
-            dots.push_str(&format!(
-                r#"<circle cx="{x:.2}" cy="{y:.2}" r="3" fill="{stroke}" class="c-chart-dot"><title>{title}</title></circle>"#,
-                x = x,
-                y = y,
-                stroke = stroke,
-                title = esc(&title),
-            ));
+            let _ = write!(
+                dots,
+                r#"<circle cx="{x:.2}" cy="{y:.2}" r="3" fill="{stroke}" class="c-chart-dot"><title>{}</title></circle>"#,
+                esc(&title)
+            );
         }
-        if !points_attr.is_empty() {
-            out.push_str(&format!(
-                r#"<polyline points="{pts}" fill="none" stroke="{stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" class="c-chart-line"/>"#,
-                pts = points_attr,
-                stroke = stroke,
-            ));
+        if !path.is_empty() {
+            use std::fmt::Write as _;
+            let _ = write!(
+                out,
+                r#"<path d="{}" fill="none" stroke="{stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" class="c-chart-line"/>"#,
+                path.trim_end()
+            );
         }
         out.push_str(&dots);
     }
@@ -1059,6 +1134,56 @@ pub(crate) fn collect_buckets(series: &[NormSeries]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Align shared time buckets; a longer series can place a missing point
+/// between anchors of a shorter series. First appearance breaks ties, and
+/// conflicting authored orders fall back deterministically to first appearance.
+pub(crate) fn timeseries_buckets(series: &[NormSeries]) -> Vec<String> {
+    use std::{
+        cmp::Reverse,
+        collections::{BinaryHeap, HashMap, HashSet},
+    };
+    let names = collect_buckets(series);
+    let positions: HashMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.as_str(), i))
+        .collect();
+    let mut outgoing = vec![HashSet::new(); names.len()];
+    let mut incoming = vec![0; names.len()];
+    for s in series {
+        for w in s.points.windows(2) {
+            let (a, b) = (
+                positions[w[0].label.as_str()],
+                positions[w[1].label.as_str()],
+            );
+            if a != b && outgoing[a].insert(b) {
+                incoming[b] += 1;
+            }
+        }
+    }
+    let mut ready: BinaryHeap<_> = incoming
+        .iter()
+        .enumerate()
+        .filter(|&(_, &count)| count == 0)
+        .map(|(i, _)| Reverse(i))
+        .collect();
+    let mut ordered = Vec::new();
+    while let Some(Reverse(i)) = ready.pop() {
+        ordered.push(names[i].clone());
+        for &j in &outgoing[i] {
+            incoming[j] -= 1;
+            if incoming[j] == 0 {
+                ready.push(Reverse(j));
+            }
+        }
+    }
+    if ordered.len() == names.len() {
+        ordered
+    } else {
+        names
+    }
 }
 
 fn stacked_total(series: &[NormSeries], bucket: &str) -> f64 {

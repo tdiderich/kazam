@@ -119,7 +119,7 @@ components:
     let line = stdout(viz(doc, &["--chart", "2", "--format", "svg"]));
     assert!(line.contains("Second chart"));
     assert!(line.contains("North / Week 1: 0.125"));
-    assert!(line.contains("<polyline"));
+    assert!(line.contains(r#"class="c-chart-line""#));
 }
 
 #[test]
@@ -211,4 +211,132 @@ data: [{label: Build, value: 4}, {label: Test, value: 2}, {label: Review, value:
     assert!(art.contains("Build  4 (57.1%)"));
     assert!(stdout(viz(pie, &["--ascii"])).is_ascii());
     assert!(stdout(viz(BAR, &["--ascii"])).is_ascii());
+}
+
+#[test]
+fn same_fixture_builds_web_terminal_and_svg_with_matching_data() {
+    let yaml = include_str!("fixtures/chart-output-parity.yaml");
+    let dir = tempfile::tempdir().unwrap();
+    let page = dir.path().join("index.yaml");
+    let out = dir.path().join("output");
+    std::fs::write(&page, yaml).unwrap();
+    let build = Command::new(env!("CARGO_BIN_EXE_kazam"))
+        .arg("build")
+        .arg(dir.path())
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let html = std::fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(html.contains("c-chart-scatter-point"));
+    assert!(html.contains("c-chart-hist-bin"));
+    assert!(html.contains("Steady (2.5, 130)"));
+    assert!(html.contains("[0, 2): 2 observations"));
+    assert!(html.contains("[2, 5]: 3 observations"));
+    for (i, title, graphic) in [
+        ("1", "Work and latency", "c-chart-scatter-point"),
+        ("2", "Build duration", "c-chart-hist-bin"),
+        ("3", "Signed series and gaps", "c-chart-line"),
+        ("4", "Zero is a measurement", "c-chart-dot"),
+    ] {
+        let terminal = stdout(viz(yaml, &["--chart", i, "--width", "38"]));
+        let ascii = stdout(viz(yaml, &["--chart", i, "--width", "38", "--ascii"]));
+        assert!(terminal.contains(title));
+        assert!(ascii.is_ascii());
+        assert!(terminal.lines().all(|line| line.width() <= 38));
+        let svg = stdout(viz(yaml, &["--chart", i, "--format", "svg"]));
+        assert!(svg.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#));
+        assert!(svg.contains(graphic));
+        assert!(!svg.contains("No data"));
+        assert!(svg.contains(title));
+    }
+    assert!(stdout(viz(yaml, &["--chart", "2"])).contains("[2, 5]: 3"));
+    let gaps = stdout(viz(yaml, &["--chart", "3", "--format", "svg"]));
+    // The signed partial series has two move commands and no connector;
+    // the zero series is continuous. Both SVG paths use the shared geometry.
+    let paths: Vec<_> = gaps
+        .split('<')
+        .filter(|p| p.contains(r#"class="c-chart-line""#))
+        .collect();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(paths[0].matches('M').count(), 2);
+    assert!(!paths[0].contains('L'));
+    assert_eq!(paths[1].matches('L').count(), 2);
+    assert!(gaps.contains("Partial - Mon: -3"));
+    assert!(gaps.contains("Zero - Tue: 0"));
+    // Standalone exports resolve CSS variables to RGB. Compare geometry,
+    // not the browser-theme stroke attribute.
+    for p in paths {
+        assert!(html.contains(p.split(" stroke=").next().unwrap()));
+    }
+    let terminal = stdout(viz(yaml, &["--chart", "3", "--width", "38", "--ascii"]));
+    let (partial, zero) = terminal.split_once("[Zero]").unwrap();
+    assert!(partial.contains("Tue"));
+    assert_eq!(partial.matches('*').count(), 2);
+    assert!(partial
+        .lines()
+        .filter_map(|line| line.split_once('|'))
+        .all(|(_, plot)| !plot.contains('.')));
+    assert!(zero.contains("0 -> 0"));
+}
+
+#[test]
+fn bare_statistical_configs_validate_before_emitting_either_format() {
+    let scatter = "type: chart\nkind: scatter\npoints: [{x: -2, y: 1.5, label: '<em>safe</em>'}]\n";
+    let svg = stdout(viz(scatter, &["--format", "svg"]));
+    assert!(svg.contains("&lt;em&gt;safe&lt;/em&gt;"));
+    assert!(svg.contains("(-2, 1.5)"));
+    assert!(stdout(viz(scatter, &["--ascii"])).contains('*'));
+    assert!(failed(viz(scatter, &["--chart", "2"])).contains("only chart 1"));
+
+    let equal = "type: chart\nkind: histogram\nobservations: [0, 2, 4]\nbin_edges: [0, 2, 4]\n";
+    assert!(stdout(viz(equal, &[])).contains("[2, 4]: 2"));
+    assert!(stdout(viz(equal, &["--format", "svg"])).contains("[0, 2): 1 observations"));
+    assert!(failed(viz(
+        &equal.replace("[0, 2, 4]", "[4, 2, 0]"),
+        &["--format", "svg"]
+    ))
+    .contains("strictly increasing"));
+    assert!(failed(viz(
+        &equal.replace("observations: [0, 2, 4]", "observations: [-1, 2, 4]"),
+        &[]
+    ))
+    .contains("inside"));
+    assert!(failed(viz(
+        "type: chart\nkind: scatter\npoints: [{x: .inf, y: 0}]\n",
+        &["--format", "svg"]
+    ))
+    .contains("finite"));
+    assert!(failed(viz(
+        "type: chart\nkind: scatter\npoints: []\ndata: []\n",
+        &[]
+    ))
+    .contains("points only"));
+    let too_many = format!(
+        "type: chart\nkind: scatter\npoints: [{}]\n",
+        vec!["{x: 1, y: 2}"; 241].join(",")
+    );
+    assert!(failed(viz(&too_many, &[])).contains("240"));
+}
+
+#[test]
+fn invalid_histogram_reports_the_same_error_on_page_and_in_viz() {
+    let yaml = "title: Invalid bins\nshell: standard\ncomponents:\n  - type: chart\n    kind: histogram\n    observations: [100]\n    bin_edges: [0, 1]\n";
+    let dir = tempfile::tempdir().unwrap();
+    let page = dir.path().join("index.yaml");
+    std::fs::write(&page, yaml).unwrap();
+    let checked = Command::new(env!("CARGO_BIN_EXE_kazam"))
+        .args(["validate", "--file"])
+        .arg(page)
+        .output()
+        .unwrap();
+    let needle = "observations must be finite and inside the bin_edges range";
+    assert!(!checked.status.success());
+    assert!(String::from_utf8_lossy(&checked.stdout).contains(needle));
+    assert!(failed(viz(yaml, &["--format", "svg"])).contains(needle));
 }

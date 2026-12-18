@@ -251,9 +251,23 @@ pub fn render(c: &Component, base: &str, config: &SiteConfig) -> Rendered {
             orientation,
             data,
             series,
+            points,
+            observations,
+            bin_edges,
             palette,
             ..
         } => charts::with_palette(*palette, || {
+            let stats = crate::chart_stats::prepare(
+                *kind,
+                crate::chart_stats::Input {
+                    points,
+                    observations,
+                    bin_edges,
+                },
+                data.is_some() || series.is_some(),
+            )
+            .ok()
+            .flatten();
             charts::render(charts::ChartSpec {
                 kind: *kind,
                 title,
@@ -263,6 +277,7 @@ pub fn render(c: &Component, base: &str, config: &SiteConfig) -> Rendered {
                 orientation: *orientation,
                 data,
                 series,
+                statistics: stats.as_ref(),
             })
         }),
         Component::RoleMap { title, .. } => role_map(title.as_deref(), config, base),

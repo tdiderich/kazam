@@ -10,6 +10,7 @@ use std::{
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::{
+    chart_stats::{self, Stats},
     render::charts::{self, ChartSpec},
     types::{ChartKind, ChartPoint, ChartSeries, Component},
 };
@@ -55,6 +56,9 @@ pub fn run(
         orientation,
         data,
         series,
+        points,
+        observations,
+        bin_edges,
         palette,
         ..
     } = serde_yaml::from_value(selected.clone()).context("invalid Kazam chart component")?
@@ -62,6 +66,16 @@ pub fn run(
         unreachable!("selection only returns chart components")
     };
 
+    let stats = chart_stats::prepare(
+        kind,
+        chart_stats::Input {
+            points: &points,
+            observations: &observations,
+            bin_edges: &bin_edges,
+        },
+        data.is_some() || series.is_some(),
+    )
+    .map_err(anyhow::Error::msg)?;
     validate(kind, height, &data, &series)?;
     // These strings may come from an agent or pipe. Keep markup as literal
     // text, and never let input move the terminal cursor or spoof other lines.
@@ -90,6 +104,7 @@ pub fn run(
         orientation,
         data: &data,
         series: &series,
+        statistics: stats.as_ref(),
     };
     let rendered = match format {
         Format::Terminal => terminal(spec, width, ascii),
@@ -279,12 +294,12 @@ fn terminal(spec: ChartSpec<'_>, width: usize, ascii: bool) -> String {
     if let Some(title) = spec.title.as_deref().filter(|t| !t.is_empty()) {
         let _ = writeln!(out, "{}", short(title, width));
     }
-    if !matches!(spec.kind, ChartKind::Pie) {
+    if spec.statistics.is_none() && !matches!(spec.kind, ChartKind::Pie) {
         if let Some(units) = spec.y_label.as_deref().or(spec.x_label.as_deref()) {
             let _ = writeln!(out, "{}", short(units, width));
         }
     }
-    if series.iter().all(|s| s.points.is_empty()) {
+    if spec.statistics.is_none() && series.iter().all(|s| s.points.is_empty()) {
         out.push_str("No data\n");
         return out;
     }
@@ -296,6 +311,18 @@ fn terminal(spec: ChartSpec<'_>, width: usize, ascii: bool) -> String {
         ChartKind::Pie => {
             if let Some(first) = series.first() {
                 draw_pie(&mut out, first.points, width, glyphs);
+            }
+        }
+        ChartKind::Scatter | ChartKind::Histogram => {
+            if let Some(stats) = spec.statistics {
+                draw_statistics(
+                    &mut out,
+                    stats,
+                    width,
+                    glyphs,
+                    spec.x_label.as_deref(),
+                    spec.y_label.as_deref(),
+                );
             }
         }
     }
@@ -369,7 +396,7 @@ fn blocks(fraction: f64, width: usize, fill: char, ascii: bool) -> String {
 }
 
 fn draw_series(out: &mut String, series: &[charts::NormSeries<'_>], width: usize, g: Glyphs) {
-    let buckets = charts::collect_buckets(series);
+    let buckets = charts::timeseries_buckets(series);
     let points = series.iter().flat_map(|s| s.points);
     let lo = points
         .clone()
@@ -570,5 +597,97 @@ fn display_value(v: f64) -> String {
         format!("{v:.4e}")
     } else {
         text
+    }
+}
+
+fn draw_statistics(
+    out: &mut String,
+    stats: &Stats<'_>,
+    width: usize,
+    g: Glyphs,
+    x_label: Option<&str>,
+    y_label: Option<&str>,
+) {
+    let (x, y) = stats.domains();
+    if let Some(title) = stats.y_axis(y_label) {
+        let _ = writeln!(out, "{}", short(title, width));
+    }
+    let y_ticks = [
+        chart_stats::display(y.hi),
+        chart_stats::display(y.at(0.5)),
+        chart_stats::display(y.lo),
+    ];
+    let margin = y_ticks.iter().map(String::len).max().unwrap_or(1);
+    let cols = width.saturating_sub(margin + 2);
+    const ROWS: usize = 7;
+    let mut plot = vec![vec![' '; cols]; ROWS];
+    match stats {
+        Stats::Scatter(points) => {
+            let point = if g.ascii { '*' } else { '●' };
+            for p in *points {
+                let col = (x.unit(p.x) * (cols - 1) as f64).round() as usize;
+                let row = ((1.0 - y.unit(p.y)) * (ROWS - 1) as f64).round() as usize;
+                plot[row][col] = if plot[row][col] == ' ' { point } else { '+' };
+            }
+        }
+        Stats::Histogram { bins, .. } => {
+            for col in 0..cols {
+                // Draw numeric bin widths, not category-width bars. Each cell
+                // samples its center, unlike the exact SVG interval bounds.
+                let xc = x.at((col as f64 + 0.5) / cols as f64);
+                let j = bins.partition_point(|b| b.right <= xc).min(bins.len() - 1);
+                let b = &bins[j];
+                let cells = (y.unit(b.height) * ROWS as f64).round() as usize;
+                let fill = if j % 2 == 0 { g.bar } else { g.negative };
+                for row in plot.iter_mut().rev().take(cells) {
+                    row[col] = fill;
+                }
+            }
+        }
+    }
+    // Scatter positions may coincide at terminal resolution; labels and
+    // coordinates are still available in the SVG/page data and tooltips.
+    for (i, row) in plot.into_iter().enumerate() {
+        let label = match i {
+            0 => &y_ticks[0],
+            3 => &y_ticks[1],
+            6 => &y_ticks[2],
+            _ => "",
+        };
+        let _ = writeln!(
+            out,
+            "{label:>margin$} {}{}",
+            g.axis,
+            row.into_iter().collect::<String>()
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{} {}{}",
+        " ".repeat(margin),
+        g.corner,
+        g.baseline.to_string().repeat(cols)
+    );
+    let lo = chart_stats::display(x.lo);
+    let hi = chart_stats::display(x.hi);
+    let gap = cols.saturating_sub(lo.len() + hi.len());
+    let _ = writeln!(out, "{}{lo}{}{hi}", " ".repeat(margin + 2), " ".repeat(gap));
+    if let Some(x) = x_label {
+        let _ = writeln!(out, "{}", short(x, width));
+    }
+    match stats {
+        Stats::Scatter(points) => {
+            let _ = writeln!(out, "{} points", points.len());
+        }
+        Stats::Histogram { bins, .. } => {
+            for b in bins {
+                let count = b.count.to_string();
+                let _ = writeln!(
+                    out,
+                    "{}: {count}",
+                    short(&b.interval(), width - count.len() - 2)
+                );
+            }
+        }
     }
 }

@@ -9,6 +9,7 @@ mod annotations;
 mod audit;
 mod board;
 mod build;
+mod chart_stats;
 mod cli_reference;
 mod ctx;
 mod dev;
